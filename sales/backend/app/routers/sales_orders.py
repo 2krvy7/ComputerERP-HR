@@ -1,7 +1,7 @@
-
 from collections import defaultdict
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
+import calendar
 import re
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -33,6 +33,8 @@ from app.models.sales_quotation import SalesQuotation
 from app.models.sales_quotation_detail import SalesQuotationDetail
 from app.models.sales_order import SalesOrder
 from app.models.sales_order_detail import SalesOrderDetail
+from app.models.sales_invoice import SalesInvoice
+from app.models.accounts_receivable import AccountsReceivable
 from app.models.stock import Stock
 from app.models.user import User
 from app.models.warehouse import Warehouse
@@ -144,11 +146,6 @@ def reserve_missing_stock(
     db: Session,
     details: list[SalesOrderDetail],
 ) -> None:
-    """
-    Reserve any unreserved quantities from available Finished Goods
-    stock. Existing reservations are preserved.
-    """
-
     item_ids = {
         detail.IM_ID
         for detail in details
@@ -249,10 +246,6 @@ def release_order_reservations(
     db: Session,
     details: list[SalesOrderDetail],
 ) -> None:
-    """
-    Return all unreleased reservations to available stock.
-    """
-
     stock_ids = {
         int(allocation["stock_id"])
         for detail in details
@@ -311,6 +304,7 @@ def release_order_reservations(
             )
 
         detail.stock_allocations = updated_allocations
+
 
 def create_delivery_for_order(
     db: Session,
@@ -395,6 +389,135 @@ def create_delivery_for_order(
     return delivery
 
 
+def add_months(source_date: date, months: int) -> date:
+    month_index = source_date.month - 1 + months
+    year = source_date.year + month_index // 12
+    month = month_index % 12 + 1
+
+    day = min(
+        source_date.day,
+        calendar.monthrange(year, month)[1],
+    )
+
+    return date(year, month, day)
+
+
+def create_invoice_and_receivable_for_order(
+    db: Session,
+    order: SalesOrder,
+) -> SalesInvoice:
+    existing_invoice = db.scalar(
+        select(SalesInvoice)
+        .where(SalesInvoice.order_id == order.order_id)
+        .with_for_update()
+    )
+
+    if existing_invoice is None:
+        installment_months = int(
+            order.installment_months or 1
+        )
+
+        interest_rates = {
+            1: Decimal("0.00"),
+            3: Decimal("3.00"),
+            6: Decimal("5.00"),
+            12: Decimal("10.00"),
+        }
+
+        if installment_months not in interest_rates:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid installment period for this Sales Order.",
+            )
+
+        interest_rate = interest_rates[installment_months]
+
+        order_total = Decimal(str(order.total_amount or 0))
+        tax_rate = Decimal(str(order.tax_rate or 0))
+
+        tax_amount = Decimal(
+            str(
+                order.tax_amount
+                if order.tax_amount is not None
+                else (
+                    order_total * tax_rate / Decimal("100")
+                ).quantize(
+                    Decimal("0.01"),
+                    rounding=ROUND_HALF_UP,
+                )
+            )
+        )
+
+        interest_amount = (
+            order_total
+            * interest_rate
+            / Decimal("100")
+        ).quantize(
+            Decimal("0.01"),
+            rounding=ROUND_HALF_UP,
+        )
+
+        total_due = (
+            order_total
+            + tax_amount
+            + interest_amount
+        ).quantize(
+            Decimal("0.01"),
+            rounding=ROUND_HALF_UP,
+        )
+
+        invoice_date = date.today()
+        due_date = add_months(
+            invoice_date,
+            installment_months,
+        )
+
+        existing_invoice = SalesInvoice(
+            order_id=order.order_id,
+            invoice_date=invoice_date,
+            due_date=due_date,
+            installment_months=installment_months,
+            interest_rate=interest_rate,
+            interest_amount=interest_amount,
+            tax_type=order.tax_type or "Non-VAT",
+            tax_rate=tax_rate,
+            tax_amount=tax_amount,
+            total_due=total_due,
+        )
+
+        db.add(existing_invoice)
+        db.flush()
+
+    existing_receivable = db.scalar(
+        select(AccountsReceivable)
+        .where(
+            AccountsReceivable.invoice_id
+            == existing_invoice.invoice_id
+        )
+        .with_for_update()
+    )
+
+    if existing_receivable is None:
+        amount_due = Decimal(
+            str(existing_invoice.total_due)
+        )
+
+        db.add(
+            AccountsReceivable(
+                invoice_id=existing_invoice.invoice_id,
+                customer_id=order.customer_id,
+                amount_due=amount_due,
+                amount_paid=Decimal("0.00"),
+                balance=amount_due,
+                status="Unpaid",
+            )
+        )
+
+        db.flush()
+
+    return existing_invoice
+
+
 def load_order(
     db: Session,
     order_id: int,
@@ -428,7 +551,6 @@ def is_sales_user(current_user: User) -> bool:
 
 def is_superadmin(current_user: User) -> bool:
     return current_user.role_id == SUPERADMIN_ROLE_ID
-
 
 
 @router.get("/items")
@@ -509,8 +631,6 @@ def get_order_items(
     ]
 
 
-
-
 @router.get(
     "/finished-goods",
     dependencies=[Depends(require_admin)],
@@ -576,6 +696,7 @@ def get_finished_goods(
         )
 
     return result
+
 
 @router.patch(
     "/items/{item_id}/selling-price",
@@ -656,6 +777,7 @@ def update_selling_price(
     except Exception:
         db.rollback()
         raise
+
 
 @router.get(
     "",
@@ -1014,12 +1136,20 @@ def update_order_status(
             fully_reserved, _ = get_order_reservation_status(order)
 
             if fully_reserved:
+                create_invoice_and_receivable_for_order(
+                    db,
+                    order,
+                )
+
                 order.status = "Preparing"
+
                 create_delivery_for_order(db, order)
+
             else:
                 order.status = "Waiting for Stock"
 
             db.commit()
+
             return load_order(db, order_id)
 
         if requested_status == "Preparing":
@@ -1058,11 +1188,17 @@ def update_order_status(
                     ),
                 )
 
+            create_invoice_and_receivable_for_order(
+                db,
+                order,
+            )
+
             order.status = "Preparing"
 
             create_delivery_for_order(db, order)
 
             db.commit()
+
             return load_order(db, order_id)
 
         raise HTTPException(
@@ -1075,6 +1211,17 @@ def update_order_status(
     except HTTPException:
         db.rollback()
         raise
+
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Unable to complete the order acceptance. "
+                "A related invoice, receivable, or delivery may "
+                "already exist."
+            ),
+        )
 
     except Exception:
         db.rollback()

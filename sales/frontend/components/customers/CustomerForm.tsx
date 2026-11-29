@@ -7,6 +7,8 @@ import type {
   CustomerCreate,
 } from "../../types/customer";
 
+type ContactType = "mobile" | "landline";
+
 type CustomerFormProps = {
   initialData?: Customer | null;
   loading: boolean;
@@ -49,12 +51,67 @@ function getInitialContact(value: unknown): string {
   return "";
 }
 
+function getInitialContactType(value: unknown): ContactType {
+  if (typeof value === "string") {
+    const normalized = value.toLowerCase();
+
+    if (normalized.includes("landline")) {
+      return "landline";
+    }
+  }
+
+  return "mobile";
+}
+
+function splitCustomerName(name: string) {
+  const trimmedName = name.trim();
+
+  if (!trimmedName) {
+    return { firstName: "", lastName: "" };
+  }
+
+  if (trimmedName.includes(",")) {
+    const [lastName, ...firstNameParts] = trimmedName.split(",");
+
+    return {
+      firstName: firstNameParts.join(",").trim(),
+      lastName: lastName.trim(),
+    };
+  }
+
+  const parts = trimmedName.split(/\s+/);
+
+  if (parts.length === 1) {
+    return {
+      firstName: parts[0],
+      lastName: "",
+    };
+  }
+
+  return {
+    firstName: parts.slice(0, -1).join(" "),
+    lastName: parts[parts.length - 1],
+  };
+}
+
 export default function CustomerForm({
   initialData,
   loading,
   onSubmit,
   onCancel,
 }: CustomerFormProps) {
+  const initialName = splitCustomerName(initialData?.name ?? "");
+
+  const [firstName, setFirstName] = useState(initialName.firstName);
+  const [lastName, setLastName] = useState(initialName.lastName);
+
+  const [contactType, setContactType] = useState<ContactType>(
+    getInitialContactType(
+      (initialData as Customer & { contact_type?: string } | null)
+        ?.contact_type
+    )
+  );
+
   const [formData, setFormData] = useState<CustomerCreate>({
     name: initialData?.name ?? "",
     email: initialData?.email ?? "",
@@ -81,13 +138,18 @@ export default function CustomerForm({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    await onSubmit({
+    const fullName = `${firstName.trim()} ${lastName.trim()}`.trim();
+
+    const payload = {
       ...formData,
-      name: formData.name.trim(),
+      name: fullName,
       email: formData.email?.trim() || null,
       contact: formData.contact?.replace(/\D/g, "") || null,
       address: formData.address?.trim() || null,
-    });
+      contact_type: contactType,
+    };
+
+    await onSubmit(payload);
   }
 
   const inputClass =
@@ -95,21 +157,35 @@ export default function CustomerForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-5">
-      <div>
-        <label className="text-sm font-semibold text-slate-700">
-          Customer Name *
-        </label>
-        <input
-          required
-          maxLength={150}
-          className={inputClass}
-          placeholder="Last Name, First Name"
-          value={formData.name}
-          onChange={(event) =>
-            handleChange("name", event.target.value)
-          }
-        />
-      </div>
+      <div className="grid grid-cols-2 gap-3">
+  <div>
+    <label className="text-sm font-semibold text-slate-700">
+      First Name *
+    </label>
+    <input
+      required
+      maxLength={75}
+      className={inputClass}
+      placeholder="Enter first name"
+      value={firstName}
+      onChange={(event) => setFirstName(event.target.value)}
+    />
+  </div>
+
+  <div>
+    <label className="text-sm font-semibold text-slate-700">
+      Last Name *
+    </label>
+    <input
+      required
+      maxLength={75}
+      className={inputClass}
+      placeholder="Enter last name"
+      value={lastName}
+      onChange={(event) => setLastName(event.target.value)}
+    />
+  </div>
+</div>
 
       <div>
         <label className="text-sm font-semibold text-slate-700">
@@ -145,24 +221,45 @@ export default function CustomerForm({
       </div>
 
       <div>
-        <label className="text-sm font-semibold text-slate-700">
-          Contact Number
+        <label className="mb-1 block text-sm font-semibold text-slate-700">
+          Contact Information
         </label>
-        <input
-          type="tel"
-          inputMode="numeric"
-          pattern="[0-9]*"
-          maxLength={15}
-          className={inputClass}
-          placeholder="Enter digits only"
-          value={formData.contact ?? ""}
-          onChange={(event) =>
-            handleChange("contact", event.target.value)
-          }
-        />
-        <p className="mt-1 text-xs leading-5 text-slate-500">
-          Numbers only. Mobile phone or landline type will be identified automatically.
-        </p>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="text-xs font-medium text-slate-500">
+              Contact Type
+            </label>
+            <select
+              className={inputClass}
+              value={contactType}
+              onChange={(event) =>
+                setContactType(event.target.value as ContactType)
+              }
+            >
+              <option value="mobile">Contact Number</option>
+              <option value="landline">Landline</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="text-xs font-medium text-slate-500">
+              Contact Number
+            </label>
+            <input
+              type="tel"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              maxLength={15}
+              className={inputClass}
+              placeholder="Enter digits only"
+              value={formData.contact ?? ""}
+              onChange={(event) =>
+                handleChange("contact", event.target.value)
+              }
+            />
+          </div>
+        </div>
       </div>
 
       <div>
@@ -193,7 +290,11 @@ export default function CustomerForm({
 
         <button
           type="submit"
-          disabled={loading || !formData.name.trim()}
+          disabled={
+            loading ||
+            !firstName.trim() ||
+            !lastName.trim()
+          }
           className="w-full rounded-lg bg-blue-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:py-2.5"
         >
           {loading
