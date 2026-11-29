@@ -10,9 +10,7 @@ integration_bearer = HTTPBearer(auto_error=False)
 
 
 def require_inventory_integration(
-    credentials: HTTPAuthorizationCredentials | None = Depends(
-        integration_bearer
-    ),
+    credentials: HTTPAuthorizationCredentials | None = Depends(integration_bearer),
 ):
     expected_token = os.getenv("SALES_INTEGRATION_TOKEN")
 
@@ -36,4 +34,3 @@ def require_inventory_integration(
         )
 
     return True
- 
