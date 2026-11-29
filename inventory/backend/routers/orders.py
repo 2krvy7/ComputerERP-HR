@@ -1769,7 +1769,7 @@ def accept_sales_order(
         # Sales handles reservation and order status.
         sales_result = call_sales_api(
             method="PATCH",
-            endpoint=f"/api/orders/{order_id}/inventory-status"
+            endpoint=f"/api/orders/{order_id}/inventory-status",
             json_body={"status": "Accepted"}
         )
 
@@ -1836,7 +1836,7 @@ def prepare_sales_order(
         # Sales creates the Delivery when reservation is complete.
         sales_result = call_sales_api(
             method="PATCH",
-            endpoint=f"/api/orders/{order_id}/inventory-status"
+            endpoint=f"/api/orders/{order_id}/inventory-status",
             json_body={"status": "Preparing"}
         )
 
