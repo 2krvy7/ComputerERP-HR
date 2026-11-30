@@ -1273,6 +1273,7 @@ def update_order_status_from_inventory(
     )
 
 
+
 @router.post(
     "/{order_id}/cancel",
     dependencies=[Depends(require_password_change_completed)],
@@ -1302,10 +1303,10 @@ def cancel_order(
                 detail="Sales order not found.",
             )
 
-        if order.status in ("Completed", "Released to Sales", "Cancelled"):
+        if order.status != "Pending":
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="This Sales Order can no longer be cancelled.",
+                detail="Only Pending Sales Orders can be cancelled.",
             )
 
         existing_delivery = db.scalar(
@@ -1319,11 +1320,12 @@ def cancel_order(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=(
                     "This order already has a delivery record. "
-                    "Cancel or resolve the delivery before cancelling the order."
+                    "Resolve the delivery before cancelling the order."
                 ),
             )
 
         release_order_reservations(db, order.details)
+
         order.status = "Cancelled"
 
         db.commit()
