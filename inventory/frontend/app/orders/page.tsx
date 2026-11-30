@@ -195,6 +195,7 @@ type SalesOrderItem = {
   AvailableStock: number;
 };
 
+
 type SalesOrder = {
   order_id: number;
   CustomerName: string;
@@ -203,8 +204,12 @@ type SalesOrder = {
   total_amount: number;
   status: string;
   all_available: boolean;
+  delivery_id?: number | null;
+  delivery_status?: string | null;
+  delivery_WH_ID?: number | null;
   items: SalesOrderItem[];
 };
+
 
 type InspectionInput = {
   quantityReceived: string;
@@ -2422,6 +2427,43 @@ const displayedSalesOrders =
               </div>
             </div>
 
+
+{/* Delivery Information */}
+<div className="mt-4 rounded-xl border border-[#DCE7EA] p-4">
+  <h4 className="text-sm font-bold text-[#1F3338]">
+    Delivery Information
+  </h4>
+
+  {order.delivery_id ? (
+    <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div>
+        <p className="text-xs text-[#587176]">Delivery ID</p>
+        <p className="mt-1 text-sm font-semibold text-[#1F3338]">
+          #{order.delivery_id}
+        </p>
+      </div>
+
+      <div>
+        <p className="text-xs text-[#587176]">Delivery Status</p>
+        <p className="mt-1 text-sm font-semibold text-[#1F3338]">
+          {order.delivery_status || "Pending"}
+        </p>
+      </div>
+
+      <div>
+        <p className="text-xs text-[#587176]">Warehouse ID</p>
+        <p className="mt-1 text-sm font-semibold text-[#1F3338]">
+          {order.delivery_WH_ID ?? "-"}
+        </p>
+      </div>
+    </div>
+  ) : (
+    <p className="mt-2 text-xs text-[#587176]">
+      Delivery information will appear once Sales confirms stock reservation.
+    </p>
+  )}
+</div>
+
             {/* Order Items */}
             <div className="mt-5 rounded-xl bg-[#F2F7F8] p-4">
               <div className="flex items-center justify-between gap-3">
@@ -2476,7 +2518,7 @@ const displayedSalesOrders =
 
                         <div>
                           <p className="text-[#587176]">
-                            Available in Warehouse A
+                            Available in Warehouse A (Reference)
                           </p>
                           <p className="mt-1 font-semibold text-[#1F3338]">
                             {item.AvailableStock}
@@ -2562,7 +2604,7 @@ const displayedSalesOrders =
 
               {order.status === "Waiting for Stock" && (
                 <p className="w-full text-xs text-amber-700">
-                  Waiting for sufficient finished PC stock in Warehouse A.
+                  Waiting for sufficient Finished Goods stock. Sales will confirm the actual stock reservation.
                 </p>
               )}
 
