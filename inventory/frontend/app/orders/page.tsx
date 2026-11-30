@@ -195,6 +195,7 @@ type SalesOrderItem = {
   AvailableStock: number;
 };
 
+
 type SalesOrder = {
   order_id: number;
   CustomerName: string;
@@ -203,7 +204,38 @@ type SalesOrder = {
   total_amount: number;
   status: string;
   all_available: boolean;
+  delivery_id?: number | null;
+  delivery_status?: string | null;
+  delivery_WH_ID?: number | null;
   items: SalesOrderItem[];
+};
+
+type SalesReturn = {
+  return_id: number;
+  Order_Detail_ID: number;
+  invoice_id: number;
+  return_date: string;
+  quantity: number;
+  reason: string | null;
+  return_amount: number;
+  status: string;
+  invoice_date: string | null;
+  IM_ID: number;
+  Item_Name: string;
+  SKU: string;
+};
+
+type ReturnWarehouse = {
+  WH_ID: number;
+  Warehouse_Name: string;
+};
+
+type SalesReturnInspectionInput = {
+  acceptedQuantity: string;
+  warehouseId: string;
+  itemCondition: "Good" | "Partial" | "Damaged" | "";
+  remarks: string;
+  reorderLevel: string;
 };
 
 type InspectionInput = {
@@ -212,8 +244,29 @@ type InspectionInput = {
   remarks: string;
 };
 
-
-
+type SalesReturnHistory = {
+  Return_ID: number;
+  Order_Detail_ID: number;
+  invoice_id: number;
+  return_date: string;
+  reason: string | null;
+  return_amount: number;
+  status: string;
+  IM_ID: number;
+  Item_Name: string;
+  SKU: string;
+  WH_ID: number;
+  Warehouse_Name: string;
+  ReturnedQuantity: number;
+  AcceptedQuantity: number;
+  RejectedQuantity: number;
+  TransactionType: string;
+  ReferenceNo: string;
+  LoggedBy: string | null;
+  LogDate: string | null;
+  Remarks: string | null;
+  LogID: number;
+};
 
 const sectionDescriptions: Record<string, string> = {
   "Upcoming Requests":
@@ -251,123 +304,78 @@ const sectionDescriptions: Record<string, string> = {
 };
 
 export default function OrdersPage() {
-  const [activeDepartment, setActiveDepartment] =
-    useState<MainTab>("Upcoming Requests");
-
-  const [activeSection, setActiveSection] =
-    useState("Upcoming Requests");
-
-  const [purchaseRequestTab, setPurchaseRequestTab] =
-    useState("Incoming Requests");
+  const [activeDepartment, setActiveDepartment] = useState<MainTab>("Upcoming Requests");
+  const [activeSection, setActiveSection] = useState("Upcoming Requests");
+  const [purchaseRequestTab, setPurchaseRequestTab] = useState("Incoming Requests");
 
   // Incoming Requests
-  const [incomingRequests, setIncomingRequests] =
-    useState<RestockRequest[]>([]);
-
-  const [incomingLoading, setIncomingLoading] =
-    useState(true);
-
-  const [incomingError, setIncomingError] =
-    useState("");
+  const [incomingRequests, setIncomingRequests] = useState<RestockRequest[]>([]);
+  const [incomingLoading, setIncomingLoading] = useState(true);
+  const [incomingError, setIncomingError] = useState("");
 
   // Upcoming Requests
-  const [upcomingRequests, setUpcomingRequests] =
-    useState<UpcomingStock[]>([]);
-
-  const [upcomingLoading, setUpcomingLoading] =
-    useState(true);
-
-  const [upcomingError, setUpcomingError] =
-    useState("");
-
-  const [requestQuantities, setRequestQuantities] =
-    useState<Record<number, string>>({});
-
-  const [submittingStock, setSubmittingStock] =
-    useState<number | null>(null);
+  const [upcomingRequests, setUpcomingRequests] = useState<UpcomingStock[]>([]);
+  const [upcomingLoading, setUpcomingLoading] = useState(true);
+  const [upcomingError, setUpcomingError] = useState("");
+  const [requestQuantities, setRequestQuantities] = useState<Record<number, string>>({});
+  const [submittingStock, setSubmittingStock] = useState<number | null>(null);
 
   // Purchase Requests
-  const [purchaseRequests, setPurchaseRequests] =
-    useState<PurchaseRequest[]>([]);
-
-  const [purchaseRequestsLoading, setPurchaseRequestsLoading] =
-    useState(true);
-
-  const [purchaseRequestsError, setPurchaseRequestsError] =
-    useState("");
+  const [purchaseRequests, setPurchaseRequests] = useState<PurchaseRequest[]>([]);
+  const [purchaseRequestsLoading, setPurchaseRequestsLoading] = useState(true);
+  const [purchaseRequestsError, setPurchaseRequestsError] = useState("");
 
   // Purchase Orders
-  const [purchaseOrders, setPurchaseOrders] =
-    useState<PurchaseOrder[]>([]);
-
-  const [purchaseOrdersLoading, setPurchaseOrdersLoading] =
-    useState(true);
-
-  const [purchaseOrdersError, setPurchaseOrdersError] =
-    useState("");
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
+  const [purchaseOrdersLoading, setPurchaseOrdersLoading] = useState(true);
+  const [purchaseOrdersError, setPurchaseOrdersError] = useState("");
 
   // Goods Received
   const [goodsReceived, setGoodsReceived] = useState<GoodsReceived[]>([]);
-
-  const [goodsReceivedLoading, setGoodsReceivedLoading] =
-    useState(true);
-
-  const [goodsReceivedError, setGoodsReceivedError] =
-    useState("");
-
-const [inspectionInputs, setInspectionInputs] = useState<
-  Record<number, InspectionInput>
->({});
-
+  const [goodsReceivedLoading, setGoodsReceivedLoading] = useState(true);
+  const [goodsReceivedError, setGoodsReceivedError] = useState("");
+  const [inspectionInputs, setInspectionInputs] = useState<
+    Record<number, InspectionInput>>({});
 
   // Material Requests
-  const [materialRequests, setMaterialRequests] =
-    useState<MaterialRequest[]>([]);
-
-  const [materialRequestsLoading, setMaterialRequestsLoading] =
-    useState(true);
-
-  const [materialRequestsError, setMaterialRequestsError] =
-    useState("");
-
+  const [materialRequests, setMaterialRequests] = useState<MaterialRequest[]>([]);
+  const [materialRequestsLoading, setMaterialRequestsLoading] = useState(true);
+  const [materialRequestsError, setMaterialRequestsError] = useState("");
 
   // Material Releases
-  const [materialReleases, setMaterialReleases] =
-    useState<MaterialRelease[]>([]);
-
-  const [materialReleasesLoading, setMaterialReleasesLoading] =
-    useState(true);
-
-  const [materialReleasesError, setMaterialReleasesError] =
-    useState("");
-
-  const [releasingMR, setReleasingMR] =
-    useState<number | null>(null);
+  const [materialReleases, setMaterialReleases] = useState<MaterialRelease[]>([]);
+  const [materialReleasesLoading, setMaterialReleasesLoading] = useState(true);
+  const [materialReleasesError, setMaterialReleasesError] = useState("");
+  const [releasingMR, setReleasingMR] = useState<number | null>(null);
   
-    // Production Updates
-  const [productionUpdates, setProductionUpdates] =
-    useState<ProductionUpdate[]>([]);
-
-  const [productionUpdatesLoading, setProductionUpdatesLoading] =
-    useState(true);
-
-  const [productionUpdatesError, setProductionUpdatesError] =
-    useState("");
+  // Production Updates
+  const [productionUpdates, setProductionUpdates] = useState<ProductionUpdate[]>([]);
+  const [productionUpdatesLoading, setProductionUpdatesLoading] = useState(true);
+  const [productionUpdatesError, setProductionUpdatesError] = useState("");
 
   const [finishedGoods, setFinishedGoods] = useState<FinishedGood[]>([]);
   const [finishedGoodsLoading, setFinishedGoodsLoading] = useState(true);
   const [finishedGoodsError, setFinishedGoodsError] = useState("");
 
-
-
   // Sales Orders
   const [salesOrders, setSalesOrders] = useState<SalesOrder[]>([]);
   const [salesOrdersLoading, setSalesOrdersLoading] = useState(true);
   const [salesOrdersError, setSalesOrdersError] = useState("");
-  const [processingSalesOrder, setProcessingSalesOrder] =
-  useState<number | null>(null);
-  const [expandedSalesOrder, setExpandedSalesOrder] =
-  useState<number | null>(null);
+  const [processingSalesOrder, setProcessingSalesOrder] = useState<number | null>(null);
+  const [expandedSalesOrder, setExpandedSalesOrder] = useState<number | null>(null);
+
+  // Sales Returns
+  const [salesReturns, setSalesReturns] = useState<SalesReturn[]>([]);
+  const [salesReturnsLoading, setSalesReturnsLoading] = useState(true);
+  const [salesReturnsError, setSalesReturnsError] = useState("");
+
+  const [returnWarehouses, setReturnWarehouses] = useState<ReturnWarehouse[]>([]);
+  const [returnInspectionInputs, setReturnInspectionInputs] = useState<Record<number, SalesReturnInspectionInput>>({});
+  const [confirmingReturn, setConfirmingReturn] = useState<number | null>(null);
+
+  const [salesReturnHistory, setSalesReturnHistory] = useState<SalesReturnHistory[]>([]);
+  const [salesReturnHistoryLoading, setSalesReturnHistoryLoading] = useState(true);
+  const [salesReturnHistoryError, setSalesReturnHistoryError] = useState("");
 
   // Expanded rows
   const [expandedMR, setExpandedMR] = useState<number | null>(null);
@@ -400,9 +408,84 @@ useEffect(() => {
   fetchSalesOrders();
 }, []);
   
+  // Fetch Sales Returns and available warehouses
+  useEffect(() => {
+    const fetchSalesReturns = async () => {
+      try {
+        setSalesReturnsLoading(true);
+        setSalesReturnsError("");
+
+        const [returnsResponse, warehousesResponse] = await Promise.all([
+          apiFetch("/orders/sales-returns"),
+          apiFetch("/orders/return-warehouses"),
+        ]);
+
+        const returnsData = await returnsResponse.json().catch(() => null);
+        const warehousesData = await warehousesResponse.json().catch(() => null);
+
+        if (!returnsResponse.ok) {
+          throw new Error(
+            returnsData?.detail || "Failed to load Sales Returns."
+          );
+        }
+
+        if (!warehousesResponse.ok) {
+          throw new Error(
+            warehousesData?.detail || "Failed to load warehouses."
+          );
+        }
+
+        setSalesReturns(returnsData || []);
+        setReturnWarehouses(warehousesData || []);
+      } catch (error) {
+        setSalesReturnsError(
+          error instanceof Error
+            ? error.message
+            : "Something went wrong."
+        );
+      } finally {
+        setSalesReturnsLoading(false);
+      }
+    };
+
+    fetchSalesReturns();
+  }, []);
+
+  // Fetch Sales Returns History
+useEffect(() => {
+  const fetchSalesReturnHistory = async () => {
+    try {
+      setSalesReturnHistoryLoading(true);
+      setSalesReturnHistoryError("");
+
+      const response = await apiFetch(
+        "/orders/sales-returns/history"
+      );
+
+      const data = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        throw new Error(
+          data?.detail || "Failed to load Sales Returns History."
+        );
+      }
+
+      setSalesReturnHistory(data || []);
+    } catch (error) {
+      setSalesReturnHistoryError(
+        error instanceof Error
+          ? error.message
+          : "Something went wrong."
+      );
+    } finally {
+      setSalesReturnHistoryLoading(false);
+    }
+  };
+
+  fetchSalesReturnHistory();
+}, []);
 
   // Inspection inputs
-
   const [confirmingGR, setConfirmingGR] =
     useState<number | null>(null);
 
@@ -549,7 +632,6 @@ useEffect(() => {
     fetchGoodsReceived();
   }, []);
 
-
   // Fetch Production Material Requests
   useEffect(() => {
     const fetchMaterialRequests = async () => {
@@ -582,7 +664,6 @@ useEffect(() => {
 
     fetchMaterialRequests();
   }, []);
-
 
   // Fetch Material Releases
   useEffect(() => {
@@ -670,7 +751,6 @@ useEffect(() => {
   fetchFinishedGoods();
 }, []);
 
-
   // Release Production Material Request
   const handleReleaseMaterialRequest = async (request: MaterialRequest) => {
     const allMaterialsReady =
@@ -738,6 +818,153 @@ useEffect(() => {
       );
     } finally {
       setReleasingMR(null);
+    }
+  };
+
+// Sales Return Inspection
+  const handleSalesReturnInspection = async (returnId: number) => {
+    const input = returnInspectionInputs[returnId];
+
+    if (!input) {
+      alert("Please complete the inspection form.");
+      return;
+    }
+
+    const acceptedQuantity = Number(input.acceptedQuantity);
+
+    if (
+      input.acceptedQuantity.trim() === "" ||
+      !Number.isInteger(acceptedQuantity) ||
+      acceptedQuantity < 0
+    ) {
+      alert("Please enter a valid accepted quantity.");
+      return;
+    }
+
+    const selectedReturn = salesReturns.find(
+      (record) => record.return_id === returnId
+    );
+
+    if (!selectedReturn) {
+      alert("Sales Return record not found.");
+      return;
+    }
+
+    if (acceptedQuantity > selectedReturn.quantity) {
+      alert("Accepted quantity cannot exceed the returned quantity.");
+      return;
+    }
+
+    if (!input.warehouseId) {
+      alert("Please select a warehouse.");
+      return;
+    }
+
+    if (!input.itemCondition) {
+      alert("Please select the item condition.");
+      return;
+    }
+
+    const remarks = input.remarks.trim();
+
+    if (
+      (acceptedQuantity < selectedReturn.quantity ||
+        input.itemCondition === "Partial" ||
+        input.itemCondition === "Damaged") &&
+      !remarks
+    ) {
+      alert(
+        "Remarks are required for rejected quantities, Partial items, or Damaged items."
+      );
+      return;
+    }
+
+    const payload = {
+      accepted_quantity: acceptedQuantity,
+      warehouse_id: Number(input.warehouseId),
+      item_condition: input.itemCondition,
+      remarks: remarks || null,
+      ...(input.reorderLevel.trim() !== ""
+        ? { reorder_level: Number(input.reorderLevel) }
+        : {}),
+    };
+
+    if (
+      input.reorderLevel.trim() !== "" &&
+      (!Number.isInteger(Number(input.reorderLevel)) ||
+        Number(input.reorderLevel) < 0)
+    ) {
+      alert("Please enter a valid reorder level.");
+      return;
+    }
+
+    try {
+      setConfirmingReturn(returnId);
+
+      const response = await apiFetch(
+        `/orders/sales-returns/${returnId}/confirm`,
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(payload),
+        }
+      );
+
+      const data = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        throw new Error(
+          data?.detail || "Failed to complete Sales Return inspection."
+        );
+      }
+
+      alert(data?.message || "Sales Return inspection completed.");
+
+      // Refresh Sales Returns History
+try {
+  const historyResponse = await apiFetch(
+    "/orders/sales-returns/history"
+  );
+
+  const historyData = await historyResponse.json().catch(() => null);
+
+  if (!historyResponse.ok) {
+    throw new Error(
+      historyData?.detail || "Unable to refresh Sales Returns History."
+    );
+  }
+
+  setSalesReturnHistory(historyData || []);
+  setSalesReturnHistoryError("");
+} catch (error) {
+  setSalesReturnHistoryError(
+    error instanceof Error
+      ? error.message
+      : "Unable to refresh Sales Returns History."
+  );
+}
+
+      // Remove the inspected return from the pending list.
+      setSalesReturns((previous) =>
+        previous.filter((record) => record.return_id !== returnId)
+      );
+
+      // Clear its inspection form.
+      setReturnInspectionInputs((previous) => {
+        const updated = { ...previous };
+        delete updated[returnId];
+        return updated;
+      });
+    } catch (error) {
+      alert(
+        error instanceof Error
+          ? error.message
+          : "Something went wrong."
+      );
+    } finally {
+      setConfirmingReturn(null);
     }
   };
 
@@ -1313,7 +1540,7 @@ const displayedSalesOrders =
                         </td>
                       </tr>
                        );
-})}
+                      })}
                   </tbody>
                 </table>
               )}
@@ -1769,7 +1996,6 @@ const displayedSalesOrders =
                       </div>
 
                     </div>
-
                     <div className="mt-4 flex justify-end gap-2">
                       <button
                         onClick={() =>
@@ -2359,7 +2585,7 @@ const displayedSalesOrders =
           >
             Try Again
           </button>
-        </div>
+         </div>
       ) : displayedSalesOrders.length === 0 ? (
         <div className="rounded-xl bg-[#F2F7F8] p-8 text-center">
           <h3 className="font-bold text-[#1F3338]">
@@ -2378,8 +2604,7 @@ const displayedSalesOrders =
         displayedSalesOrders.map((order) => (
           <div
             key={order.order_id}
-            className="rounded-xl border border-[#DCE7EA] bg-white p-5 shadow-sm"
-          >
+            className="rounded-xl border border-[#DCE7EA] bg-white p-5 shadow-sm">
             {/* Order Header */}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -2420,6 +2645,43 @@ const displayedSalesOrders =
                     : "-"}
                 </p>
               </div>
+            </div>
+
+            
+            {/* Delivery Information */}
+            <div className="mt-4 rounded-xl border border-[#DCE7EA] p-4">
+              <h4 className="text-sm font-bold text-[#1F3338]">
+                Delivery Information
+              </h4>
+
+              {order.delivery_id ? (
+                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <p className="text-xs text-[#587176]">Delivery ID</p>
+                    <p className="mt-1 text-sm font-semibold text-[#1F3338]">
+                      #{order.delivery_id}
+                    </p>
+                  </div>
+
+                  <div>
+                    <p className="text-xs text-[#587176]">Delivery Status</p>
+                    <p className="mt-1 text-sm font-semibold text-[#1F3338]">
+                      {order.delivery_status || "Pending"}
+                    </p>
+                  </div>
+
+                  <div>
+                    <p className="text-xs text-[#587176]">Warehouse ID</p>
+                    <p className="mt-1 text-sm font-semibold text-[#1F3338]">
+                      {order.delivery_WH_ID ?? "-"}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <p className="mt-2 text-xs text-[#587176]">
+                  Delivery information will appear once Sales confirms stock reservation.
+                </p>
+              )}
             </div>
 
             {/* Order Items */}
@@ -2476,7 +2738,7 @@ const displayedSalesOrders =
 
                         <div>
                           <p className="text-[#587176]">
-                            Available in Warehouse A
+                            Available in Warehouse A (Reference)
                           </p>
                           <p className="mt-1 font-semibold text-[#1F3338]">
                             {item.AvailableStock}
@@ -2562,7 +2824,7 @@ const displayedSalesOrders =
 
               {order.status === "Waiting for Stock" && (
                 <p className="w-full text-xs text-amber-700">
-                  Waiting for sufficient finished PC stock in Warehouse A.
+                  Waiting for sufficient Finished Goods stock. Sales will confirm the actual stock reservation.
                 </p>
               )}
 
@@ -2581,6 +2843,393 @@ const displayedSalesOrders =
           </div>
         ))
       )}
+    </div>
+  )}
+
+
+{/* Sales - Sales Returns */}
+{activeDepartment === "Sales" &&
+  activeSection === "Sales Returns" && (
+    <div className="space-y-4">
+
+      {salesReturnsLoading ? (
+        <p className="rounded-xl bg-[#F2F7F8] p-8 text-center text-sm text-[#587176]">
+          Loading Sales Returns...
+        </p>
+      ) : salesReturnsError ? (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-5">
+          <p className="text-sm text-red-600">
+            {salesReturnsError}
+          </p>
+
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="mt-3 rounded-lg bg-[#365f68] px-4 py-2 text-sm font-semibold text-white"
+          >
+            Try Again
+          </button>
+        </div>
+      ) : salesReturns.length === 0 ? (
+        <div className="rounded-xl bg-[#F2F7F8] p-8 text-center">
+          <h3 className="font-bold text-[#1F3338]">
+            No Sales Returns for Inspection
+          </h3>
+
+          <p className="mt-2 text-sm text-[#587176]">
+            Accepted customer returns waiting for Inventory inspection will appear here.
+          </p>
+        </div>
+      ) : (
+        salesReturns.map((record) => {
+          const input = returnInspectionInputs[record.return_id] || {
+            acceptedQuantity: "",
+            warehouseId: "",
+            itemCondition: "",
+            remarks: "",
+            reorderLevel: "",
+          };
+          
+        function updateInput<K extends keyof SalesReturnInspectionInput>(
+          field: K,
+          value: SalesReturnInspectionInput[K]
+        ) {
+          setReturnInspectionInputs((previous) => ({
+            ...previous,
+            [record.return_id]: {
+              ...input,
+              [field]: value,
+            },
+          }));
+        }
+
+          return (
+            <div
+              key={record.return_id}
+              className="rounded-xl border border-[#DCE7EA] bg-white p-5 shadow-sm"
+            >
+              {/* Return Header */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-medium text-[#587176]">
+                    Sales Return
+                  </p>
+
+                  <h3 className="mt-1 text-lg font-bold text-[#1F3338]">
+                    Return #{record.return_id}
+                  </h3>
+                </div>
+
+                <span className="rounded-full bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-700">
+                  For Inspection
+                </span>
+              </div>
+
+              {/* Returned Item Information */}
+              <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div>
+                  <p className="text-xs text-[#587176]">Item Name</p>
+                  <p className="mt-1 text-sm font-semibold text-[#1F3338]">
+                    {record.Item_Name}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-xs text-[#587176]">SKU</p>
+                  <p className="mt-1 text-sm font-semibold text-[#1F3338]">
+                    {record.SKU}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-xs text-[#587176]">Invoice ID</p>
+                  <p className="mt-1 text-sm font-semibold text-[#1F3338]">
+                    {record.invoice_id}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-xs text-[#587176]">Return Date</p>
+                  <p className="mt-1 text-sm font-semibold text-[#1F3338]">
+                    {record.return_date
+                      ? new Date(record.return_date).toLocaleDateString()
+                      : "-"}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-xs text-[#587176]">Returned Quantity</p>
+                  <p className="mt-1 text-sm font-bold text-[#1F3338]">
+                    {record.quantity}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-xs text-[#587176]">Return Amount</p>
+                  <p className="mt-1 text-sm font-semibold text-[#1F3338]">
+                    ₱{Number(record.return_amount).toLocaleString()}
+                  </p>
+                </div>
+              </div>
+
+              {/* Return Reason */}
+              <div className="mt-4 rounded-lg bg-[#F2F7F8] p-3">
+                <p className="text-xs font-semibold text-[#587176]">
+                  Customer's Return Reason
+                </p>
+
+                <p className="mt-1 text-sm text-[#1F3338]">
+                  {record.reason || "No reason provided."}
+                </p>
+              </div>
+
+              {/* Inspection Form */}
+              <div className="mt-5 border-t border-[#DCE7EA] pt-5">
+                <h4 className="font-bold text-[#1F3338]">
+                  Inventory Inspection
+                </h4>
+
+                <p className="mt-1 text-xs text-[#587176]">
+                  Record the quantity accepted and the condition of the returned item.
+                </p>
+
+                <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+
+                  {/* Accepted Quantity */}
+                  <div>
+                    <label className="text-sm font-semibold text-[#1F3338]">
+                      Accepted Quantity
+                    </label>
+
+                    <input
+                      type="number"
+                      min="0"
+                      max={record.quantity}
+                      value={input.acceptedQuantity}
+                      onChange={(e) =>
+                        updateInput("acceptedQuantity", e.target.value)
+                      }
+                      placeholder={`Maximum: ${record.quantity}`}
+                      className="mt-1 w-full rounded-lg border border-[#DCE7EA] p-3 text-sm outline-none focus:border-[#365f68]"
+                    />
+
+                    <p className="mt-1 text-xs text-[#587176]">
+                      Returned quantity: {record.quantity}
+                    </p>
+                  </div>
+
+                  {/* Item Condition */}
+                    <div>
+                      <label className="text-sm font-semibold text-[#1F3338]">
+                        Item Condition
+                      </label>
+
+                      <select
+                        value={input.itemCondition}
+                        onChange={(e) =>
+                          updateInput(
+                            "itemCondition",
+                            e.target.value as SalesReturnInspectionInput["itemCondition"]
+                          )
+                        }
+                        className="mt-1 w-full rounded-lg border border-[#DCE7EA] bg-white p-3 text-sm outline-none focus:border-[#365f68]"
+                      >
+                        <option value="">Select Condition</option>
+                        <option value="Good">Good</option>
+                        <option value="Partial">Partial</option>
+                        <option value="Damaged">Damaged</option>
+                      </select>
+                    </div>
+
+                  {/* Warehouse */}
+                  <div>
+                    <label className="text-sm font-semibold text-[#1F3338]">
+                      Return Warehouse
+                    </label>
+
+                    <select
+                      value={input.warehouseId}
+                      onChange={(e) =>
+                        updateInput("warehouseId", e.target.value)
+                      }
+                      className="mt-1 w-full rounded-lg border border-[#DCE7EA] bg-white p-3 text-sm outline-none focus:border-[#365f68]"
+                    >
+                      <option value="">Select Warehouse</option>
+
+                      {returnWarehouses.map((warehouse) => (
+                        <option
+                          key={warehouse.WH_ID}
+                          value={warehouse.WH_ID}
+                        >
+                          {warehouse.Warehouse_Name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Reorder Level */}
+                  <div>
+                    <label className="text-sm font-semibold text-[#1F3338]">
+                      Reorder Level (Optional)
+                    </label>
+
+                    <input
+                      type="number"
+                      min="0"
+                      value={input.reorderLevel}
+                      onChange={(e) =>
+                        updateInput("reorderLevel", e.target.value)
+                      }
+                      placeholder="Only if no stock record exists"
+                      className="mt-1 w-full rounded-lg border border-[#DCE7EA] p-3 text-sm outline-none focus:border-[#365f68]"
+                    />
+                  </div>
+                </div>
+
+                {/* Remarks */}
+                <div className="mt-4">
+                  <label className="text-sm font-semibold text-[#1F3338]">
+                    Inspection Remarks
+                  </label>
+
+                  <textarea
+                    rows={3}
+                    value={input.remarks}
+                    onChange={(e) =>
+                      updateInput("remarks", e.target.value)
+                    }
+                    placeholder="Enter inspection details or reason for rejected quantity..."
+                    className="mt-1 w-full rounded-lg border border-[#DCE7EA] p-3 text-sm outline-none focus:border-[#365f68]"
+                  />
+                </div>
+
+                {/* Submit */}
+                <div className="mt-5 flex justify-end border-t border-[#DCE7EA] pt-4">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleSalesReturnInspection(record.return_id)
+                    }
+                    disabled={confirmingReturn === record.return_id}
+                    className="rounded-lg bg-[#365f68] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#24363B] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {confirmingReturn === record.return_id
+                      ? "Processing..."
+                      : "Complete Inspection"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })
+      )}
+        {/* Sales Returns History */}
+      <div className="mt-8 space-y-4 border-t border-[#DCE7EA] pt-6">
+        <div>
+          <h3 className="text-lg font-bold text-[#1F3338]">
+            Sales Returns History
+          </h3>
+
+          <p className="mt-1 text-sm text-[#587176]">
+            View previously inspected customer returns and their accepted
+            and rejected quantities.
+          </p>
+        </div>
+
+        {salesReturnHistoryLoading ? (
+          <p className="rounded-xl bg-[#F2F7F8] p-6 text-center text-sm text-[#587176]">
+            Loading Sales Returns History...
+          </p>
+        ) : salesReturnHistoryError ? (
+          <div className="rounded-xl border border-red-200 bg-red-50 p-4">
+            <p className="text-sm text-red-600">
+              {salesReturnHistoryError}
+            </p>
+          </div>
+        ) : salesReturnHistory.length === 0 ? (
+          <div className="rounded-xl bg-[#F2F7F8] p-6 text-center">
+            <p className="text-sm text-[#587176]">
+              No completed return inspections yet.
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto rounded-xl border border-[#DCE7EA]">
+            <table className="w-full min-w-[1100px] text-left text-sm">
+              <thead className="bg-[#F2F7F8] text-[#365f68]">
+                <tr>
+                  <th className="px-4 py-3 font-semibold">Return ID</th>
+                  <th className="px-4 py-3 font-semibold">Item</th>
+                  <th className="px-4 py-3 font-semibold">SKU</th>
+                  <th className="px-4 py-3 font-semibold">Invoice ID</th>
+                  <th className="px-4 py-3 font-semibold">Returned</th>
+                  <th className="px-4 py-3 font-semibold">Accepted</th>
+                  <th className="px-4 py-3 font-semibold">Rejected</th>
+                  <th className="px-4 py-3 font-semibold">Warehouse</th>
+                  <th className="px-4 py-3 font-semibold">Inspected By</th>
+                  <th className="px-4 py-3 font-semibold">Inspection Date</th>
+                  <th className="px-4 py-3 font-semibold">Remarks</th>
+                </tr>
+              </thead>
+
+              <tbody className="divide-y divide-[#DCE7EA]">
+                {salesReturnHistory.map((record) => (
+                  <tr
+                    key={record.LogID}
+                    className="hover:bg-[#F8FAFA]"
+                  >
+                    <td className="px-4 py-3 font-semibold text-[#1F3338]">
+                      #{record.Return_ID}
+                    </td>
+
+                    <td className="px-4 py-3 text-[#1F3338]">
+                      {record.Item_Name}
+                    </td>
+
+                    <td className="px-4 py-3 text-[#587176]">
+                      {record.SKU}
+                    </td>
+
+                    <td className="px-4 py-3 text-[#587176]">
+                      {record.invoice_id}
+                    </td>
+
+                    <td className="px-4 py-3 font-medium text-[#1F3338]">
+                      {record.ReturnedQuantity}
+                    </td>
+
+                    <td className="px-4 py-3 font-semibold text-green-700">
+                      {record.AcceptedQuantity}
+                    </td>
+
+                    <td className="px-4 py-3 font-semibold text-red-600">
+                      {record.RejectedQuantity}
+                    </td>
+
+                    <td className="px-4 py-3 text-[#1F3338]">
+                      {record.Warehouse_Name}
+                    </td>
+
+                    <td className="px-4 py-3 text-[#587176]">
+                      {record.LoggedBy || "-"}
+                    </td>
+
+                    <td className="px-4 py-3 text-[#587176]">
+                      {record.LogDate
+                        ? new Date(record.LogDate).toLocaleString()
+                        : "-"}
+                    </td>
+
+                    <td className="max-w-[250px] whitespace-normal px-4 py-3 text-[#587176]">
+                      {record.Remarks || "-"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+      
     </div>
   )}
 
@@ -2606,8 +3255,8 @@ const displayedSalesOrders =
                 activeDepartment === "Sales" &&
                 (
                   activeSection === "Sales Orders" ||
-                  activeSection === "Preparing Orders"
-                )
+                  activeSection === "Preparing Orders" ||
+                  activeSection === "Sales Returns")
               ) &&(
               <div className="flex min-h-[220px] flex-col items-center justify-center rounded-xl bg-[#F2F7F8] p-8 text-center">
                 <h3 className="font-bold text-[#1F3338]">
