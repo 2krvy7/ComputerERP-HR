@@ -1358,7 +1358,6 @@ def get_production_updates(
                     p."Production_ID",
                     p."ProductionOrder_ID",
                     p."PM_ID",
-                    p."IM_ID",
                     im."Item_Name",
                     im."SKU",
                     p."WH_ID",
@@ -1367,12 +1366,16 @@ def get_production_updates(
                     p."QuantityProduced",
                     p."StartDate",
                     p."Deadline",
+                    p."CompletionDate",
                     p.status
 
                 FROM "PRODUCTION" p
 
+                LEFT JOIN "PRODUCT_MASTER" pm
+                    ON pm."PM_ID" = p."PM_ID"
+
                 LEFT JOIN "ITEM_MASTER" im
-                    ON im."IM_ID" = p."IM_ID"
+                    ON im."IM_ID" = pm."IM_ID"
 
                 LEFT JOIN "WAREHOUSE" w
                     ON w."WH_ID" = p."WH_ID"
