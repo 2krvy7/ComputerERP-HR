@@ -1343,8 +1343,54 @@ def get_material_releases(
         if conn is not None:
             conn.close()
 
+@router.get("/production-updates")
+def get_production_updates(
+    user: dict = Depends(require_inventory)
+):
+    conn = None
 
+    try:
+        conn = get_db_connection()
 
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute("""
+                SELECT
+                    p."Production_ID",
+                    p."ProductionOrder_ID",
+                    p."PM_ID",
+                    p."IM_ID",
+                    im."Item_Name",
+                    im."SKU",
+                    p."WH_ID",
+                    w."Warehouse_Name",
+                    p."QuantityRequired",
+                    p."QuantityProduced",
+                    p."StartDate",
+                    p."Deadline",
+                    p.status
+
+                FROM "PRODUCTION" p
+
+                LEFT JOIN "ITEM_MASTER" im
+                    ON im."IM_ID" = p."IM_ID"
+
+                LEFT JOIN "WAREHOUSE" w
+                    ON w."WH_ID" = p."WH_ID"
+
+                ORDER BY p."Production_ID" DESC
+            """)
+
+            return cur.fetchall()
+
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=str(e)
+        )
+
+    finally:
+        if conn is not None:
+            conn.close()
 
 # ==========================================
 # SALES ORDERS
