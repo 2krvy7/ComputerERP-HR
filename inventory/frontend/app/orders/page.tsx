@@ -2427,7 +2427,7 @@ const displayedSalesOrders =
               </div>
             </div>
 
-
+            
 {/* Delivery Information */}
 <div className="mt-4 rounded-xl border border-[#DCE7EA] p-4">
   <h4 className="text-sm font-bold text-[#1F3338]">
