@@ -3,7 +3,6 @@ import psycopg
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-
 from auth import require_inventory
 from routers import (
     warehouses,

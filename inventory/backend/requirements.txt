@@ -3,3 +3,4 @@ psycopg[binary,pool]
 python-dotenv
 pyJWT
 bcrypt
+httpx
