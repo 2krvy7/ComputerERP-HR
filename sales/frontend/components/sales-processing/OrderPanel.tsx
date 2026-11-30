@@ -128,6 +128,10 @@ export default function OrdersPage({
   initialDraft,
   onDraftHandled,
 }: OrderPanelProps) {
+  const [cancellingOrderId, setCancellingOrderId] = useState<number | null>(
+    null
+  );
+
   const [orders, setOrders] = useState<SalesOrder[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [items, setItems] = useState<SalesOrderItem[]>([]);
@@ -549,6 +553,30 @@ export default function OrdersPage({
     setShowForm(false);
   }
 
+  async function handleCancelOrder(orderId: number) {
+    const confirmed = window.confirm(
+      `Are you sure you want to cancel Sales Order SO-${String(
+        orderId
+      ).padStart(4, "0")}?`
+    );
+
+    if (!confirmed) return;
+
+    setError("");
+    setCancellingOrderId(orderId);
+
+    try {
+      await salesOrderAPI.cancel(orderId);
+      await loadOrders();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Unable to cancel sales order."
+      );
+    } finally {
+      setCancellingOrderId(null);
+    }
+  }
+
   async function handleCreateOrder() {
     setError("");
 
@@ -819,6 +847,21 @@ export default function OrdersPage({
                         {money(order.total_amount)}
                       </p>
                     </div>
+
+                    {order.status === "Pending" && (
+                      <div className="border-t border-slate-100 pt-3">
+                        <button
+                          type="button"
+                          onClick={() => void handleCancelOrder(order.order_id)}
+                          disabled={cancellingOrderId === order.order_id}
+                          className="w-full rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {cancellingOrderId === order.order_id
+                            ? "Cancelling..."
+                            : "Cancel Order"}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}
@@ -845,6 +888,9 @@ export default function OrdersPage({
                     </th>
                     <th className="whitespace-nowrap px-5 py-3 text-center">
                       Status
+                    </th>
+                    <th className="whitespace-nowrap px-5 py-3 text-center">
+                      Actions
                     </th>
                   </tr>
                 </thead>
@@ -885,6 +931,25 @@ export default function OrdersPage({
                         >
                           {statusLabels[order.status] ?? order.status}
                         </span>
+                      </td>
+
+                      <td className="whitespace-nowrap px-5 py-4 text-center">
+                        {order.status === "Pending" ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleCancelOrder(order.order_id)
+                            }
+                            disabled={cancellingOrderId === order.order_id}
+                            className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {cancellingOrderId === order.order_id
+                              ? "Cancelling..."
+                              : "Cancel Order"}
+                          </button>
+                        ) : (
+                          <span className="text-xs text-slate-400">—</span>
+                        )}
                       </td>
                     </tr>
                   ))}
