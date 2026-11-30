@@ -5,14 +5,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
   accountsReceivableAPI,
-  invoiceAPI,
-  salesOrderAPI,
   customerAPI,
 } from "../../lib/api";
 
 import type { AccountsReceivable } from "../../types/accounts-receivable";
-import type { SalesInvoice } from "../../types/invoice";
-import type { SalesOrder } from "../../types/order";
 import type { Customer } from "../../types/customer";
 
 type CustomerBalanceRow = {
@@ -33,7 +29,10 @@ const money = (value: number) =>
     currency: "PHP",
   }).format(value);
 
-const amount = (value: string | number) => Number(value) || 0;
+const amount = (value: string | number) => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
 
 export default function CustomerBalancePage() {
   const [records, setRecords] = useState<CustomerBalanceRow[]>([]);
@@ -48,74 +47,56 @@ export default function CustomerBalancePage() {
       setLoading(true);
       setError("");
 
-      const [arData, invoiceData, orderData, customerData] =
-        await Promise.all([
-          accountsReceivableAPI.getAll(),
-          invoiceAPI.getAll(),
-          salesOrderAPI.getAll(),
-          customerAPI.getAll(),
-        ]);
+      const [arData, customerData] = await Promise.all([
+        accountsReceivableAPI.getAll(),
+        customerAPI.getAll(),
+      ]);
 
-      const invoices = new Map<number, SalesInvoice>(
-        invoiceData.map((invoice: SalesInvoice) => [
-          invoice.invoice_id,
-          invoice,
-        ])
-      );
-
-      const orders = new Map<number, SalesOrder>(
-        orderData.map((order: SalesOrder) => [
-          order.order_id,
-          order,
-        ])
-      );
-
-      const customers = new Map<number, Customer>(
-        customerData.map((customer: Customer) => [
-          customer.customer_id,
-          customer,
-        ])
-      );
-
+      // Start with ALL registered customers.
       const balances = new Map<number, CustomerBalanceRow>();
 
-      arData.forEach((record: AccountsReceivable) => {
-        const invoice = invoices.get(record.invoice_id);
-        const order = invoice ? orders.get(invoice.order_id) : undefined;
-
-        if (!order) return;
-
-        const customer = customers.get(order.customer_id);
-
-        if (!customer) return;
-
-        const existing = balances.get(customer.customer_id);
-
-        if (existing) {
-          existing.total_invoiced += amount(record.amount_due);
-          existing.total_paid += amount(record.amount_paid);
-          existing.balance += amount(record.balance);
-          existing.invoice_count += 1;
-        } else {
-          balances.set(customer.customer_id, {
-            customer_id: customer.customer_id,
-            customer_name: customer.name,
-            total_invoiced: amount(record.amount_due),
-            total_paid: amount(record.amount_paid),
-            balance: amount(record.balance),
-            invoice_count: 1,
-            status: "Unpaid",
-          });
-        }
+      customerData.forEach((customer: Customer) => {
+        balances.set(customer.customer_id, {
+          customer_id: customer.customer_id,
+          customer_name: customer.name,
+          total_invoiced: 0,
+          total_paid: 0,
+          balance: 0,
+          invoice_count: 0,
+          status: "No Balance",
+        });
       });
 
-      const rows = Array.from(balances.values()).map((customer) => {
-        let status = "Unpaid";
+      // Add Accounts Receivable amounts to the corresponding customer.
+      arData.forEach((record: AccountsReceivable) => {
+        const customer = balances.get(record.customer_id);
 
-        if (customer.balance <= 0) {
-          status = "Paid";
-        } else if (customer.total_paid > 0) {
-          status = "Partially Paid";
+        // Do not silently assign an unmatched AR record to another customer.
+        if (!customer) {
+          console.warn(
+            `AR record ${record.AR_ID} references customer ${record.customer_id}, which was not returned by the Customers API.`
+          );
+          return;
+        }
+
+        customer.total_invoiced += amount(record.amount_due);
+        customer.total_paid += amount(record.amount_paid);
+        customer.balance += amount(record.balance);
+        customer.invoice_count += 1;
+      });
+
+      // Determine the customer's overall balance status.
+      const rows = Array.from(balances.values()).map((customer) => {
+        let status = "No Balance";
+
+        if (customer.invoice_count > 0) {
+          if (customer.balance <= 0) {
+            status = "Paid";
+          } else if (customer.total_paid > 0) {
+            status = "Partially Paid";
+          } else {
+            status = "Unpaid";
+          }
         }
 
         return {
@@ -123,6 +104,9 @@ export default function CustomerBalancePage() {
           status,
         };
       });
+
+      // Sort by customer ID.
+      rows.sort((a, b) => a.customer_id - b.customer_id);
 
       setRecords(rows);
       setCurrentPage(1);
@@ -194,8 +178,10 @@ export default function CustomerBalancePage() {
         return "bg-green-100 text-green-700";
       case "Partially Paid":
         return "bg-yellow-100 text-yellow-700";
-      default:
+      case "Unpaid":
         return "bg-red-100 text-red-700";
+      default:
+        return "bg-gray-100 text-gray-600";
     }
   };
 
@@ -243,7 +229,7 @@ export default function CustomerBalancePage() {
                 </h2>
 
                 <p className="mt-1 text-xs text-gray-600 sm:text-sm">
-                  Consolidated balances from all accounts receivable records.
+                  Consolidated balances from all registered customers.
                 </p>
               </div>
 
@@ -268,6 +254,7 @@ export default function CustomerBalancePage() {
                   className="w-full min-w-0 rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-base text-gray-900 outline-none focus:border-blue-500 sm:text-sm"
                 >
                   <option value="All">All Statuses</option>
+                  <option value="No Balance">No Balance</option>
                   <option value="Paid">Paid</option>
                   <option value="Partially Paid">Partially Paid</option>
                   <option value="Unpaid">Unpaid</option>
@@ -281,7 +268,6 @@ export default function CustomerBalancePage() {
               </p>
             ) : (
               <>
-                {/* Mobile customer balance cards */}
                 <div className="grid grid-cols-1 gap-3 md:hidden">
                   {paginatedRecords.map((record) => (
                     <div
@@ -293,6 +279,7 @@ export default function CustomerBalancePage() {
                           <p className="text-xs font-medium text-gray-500">
                             CUS-{record.customer_id}
                           </p>
+
                           <h3 className="mt-1 break-words text-sm font-semibold text-gray-900">
                             {record.customer_name}
                           </h3>
@@ -343,12 +330,11 @@ export default function CustomerBalancePage() {
                     <div className="rounded-lg border border-[#D1D5DB] bg-white px-4 py-10 text-center text-sm text-gray-600">
                       {search || statusFilter !== "All"
                         ? "No matching customer balances found."
-                        : "No customer balance records yet."}
+                        : "No registered customers found."}
                     </div>
                   )}
                 </div>
 
-                {/* Desktop and tablet table */}
                 <div className="hidden overflow-x-auto rounded-lg border border-[#D1D5DB] bg-white md:block">
                   <table className="w-full min-w-[850px] text-left text-sm">
                     <thead className="border-b border-[#D1D5DB] bg-[#D1D5DB] text-xs uppercase text-gray-700">
@@ -415,7 +401,7 @@ export default function CustomerBalancePage() {
                           >
                             {search || statusFilter !== "All"
                               ? "No matching customer balances found."
-                              : "No customer balance records yet."}
+                              : "No registered customers found."}
                           </td>
                         </tr>
                       )}

@@ -2,6 +2,7 @@
 from collections import defaultdict
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
+import calendar
 import re
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -26,6 +27,9 @@ from app.dependencies.auth import (
     require_admin,
     require_password_change_completed,
 )
+from app.dependencies.integration_auth import (
+    require_inventory_integration,
+)
 from app.models.customer import Customer
 from app.models.delivery import Delivery
 from app.models.item_master import ItemMaster
@@ -33,6 +37,8 @@ from app.models.sales_quotation import SalesQuotation
 from app.models.sales_quotation_detail import SalesQuotationDetail
 from app.models.sales_order import SalesOrder
 from app.models.sales_order_detail import SalesOrderDetail
+from app.models.sales_invoice import SalesInvoice
+from app.models.accounts_receivable import AccountsReceivable
 from app.models.stock import Stock
 from app.models.user import User
 from app.models.warehouse import Warehouse
@@ -46,7 +52,6 @@ from app.schemas.sales_order import (
 router = APIRouter(
     prefix="/api/orders",
     tags=["Sales Orders"],
-    dependencies=[Depends(require_password_change_completed)],
 )
 
 
@@ -144,11 +149,6 @@ def reserve_missing_stock(
     db: Session,
     details: list[SalesOrderDetail],
 ) -> None:
-    """
-    Reserve any unreserved quantities from available Finished Goods
-    stock. Existing reservations are preserved.
-    """
-
     item_ids = {
         detail.IM_ID
         for detail in details
@@ -174,12 +174,28 @@ def reserve_missing_stock(
         .with_for_update()
     ).all()
 
+    warehouse_ids = {
+        stock.WH_ID
+        for stock in stock_rows
+    }
+
+    warehouses = db.scalars(
+        select(Warehouse).where(
+            Warehouse.WH_ID.in_(warehouse_ids)
+        )
+    ).all()
+
+    warehouses_by_id = {
+        warehouse.WH_ID: warehouse
+        for warehouse in warehouses
+    }
+
     eligible_stock = [
         stock
         for stock in stock_rows
         if is_finished_goods_warehouse(
-            db.get(Warehouse, stock.WH_ID).Warehouse_Name
-            if db.get(Warehouse, stock.WH_ID)
+            warehouses_by_id[stock.WH_ID].Warehouse_Name
+            if stock.WH_ID in warehouses_by_id
             else None
         )
     ]
@@ -249,10 +265,6 @@ def release_order_reservations(
     db: Session,
     details: list[SalesOrderDetail],
 ) -> None:
-    """
-    Return all unreleased reservations to available stock.
-    """
-
     stock_ids = {
         int(allocation["stock_id"])
         for detail in details
@@ -311,6 +323,7 @@ def release_order_reservations(
             )
 
         detail.stock_allocations = updated_allocations
+
 
 def create_delivery_for_order(
     db: Session,
@@ -395,6 +408,135 @@ def create_delivery_for_order(
     return delivery
 
 
+def add_months(source_date: date, months: int) -> date:
+    month_index = source_date.month - 1 + months
+    year = source_date.year + month_index // 12
+    month = month_index % 12 + 1
+
+    day = min(
+        source_date.day,
+        calendar.monthrange(year, month)[1],
+    )
+
+    return date(year, month, day)
+
+
+def create_invoice_and_receivable_for_order(
+    db: Session,
+    order: SalesOrder,
+) -> SalesInvoice:
+    existing_invoice = db.scalar(
+        select(SalesInvoice)
+        .where(SalesInvoice.order_id == order.order_id)
+        .with_for_update()
+    )
+
+    if existing_invoice is None:
+        installment_months = int(
+            order.installment_months or 1
+        )
+
+        interest_rates = {
+            1: Decimal("0.00"),
+            3: Decimal("3.00"),
+            6: Decimal("5.00"),
+            12: Decimal("10.00"),
+        }
+
+        if installment_months not in interest_rates:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid installment period for this Sales Order.",
+            )
+
+        interest_rate = interest_rates[installment_months]
+
+        order_total = Decimal(str(order.total_amount or 0))
+        tax_rate = Decimal(str(order.tax_rate or 0))
+
+        tax_amount = Decimal(
+            str(
+                order.tax_amount
+                if order.tax_amount is not None
+                else (
+                    order_total * tax_rate / Decimal("100")
+                ).quantize(
+                    Decimal("0.01"),
+                    rounding=ROUND_HALF_UP,
+                )
+            )
+        )
+
+        interest_amount = (
+            order_total
+            * interest_rate
+            / Decimal("100")
+        ).quantize(
+            Decimal("0.01"),
+            rounding=ROUND_HALF_UP,
+        )
+
+        total_due = (
+            order_total
+            + tax_amount
+            + interest_amount
+        ).quantize(
+            Decimal("0.01"),
+            rounding=ROUND_HALF_UP,
+        )
+
+        invoice_date = date.today()
+        due_date = add_months(
+            invoice_date,
+            installment_months,
+        )
+
+        existing_invoice = SalesInvoice(
+            order_id=order.order_id,
+            invoice_date=invoice_date,
+            due_date=due_date,
+            installment_months=installment_months,
+            interest_rate=interest_rate,
+            interest_amount=interest_amount,
+            tax_type=order.tax_type or "Non-VAT",
+            tax_rate=tax_rate,
+            tax_amount=tax_amount,
+            total_due=total_due,
+        )
+
+        db.add(existing_invoice)
+        db.flush()
+
+    existing_receivable = db.scalar(
+        select(AccountsReceivable)
+        .where(
+            AccountsReceivable.invoice_id
+            == existing_invoice.invoice_id
+        )
+        .with_for_update()
+    )
+
+    if existing_receivable is None:
+        amount_due = Decimal(
+            str(existing_invoice.total_due)
+        )
+
+        db.add(
+            AccountsReceivable(
+                invoice_id=existing_invoice.invoice_id,
+                customer_id=order.customer_id,
+                amount_due=amount_due,
+                amount_paid=Decimal("0.00"),
+                balance=amount_due,
+                status="Unpaid",
+            )
+        )
+
+        db.flush()
+
+    return existing_invoice
+
+
 def load_order(
     db: Session,
     order_id: int,
@@ -430,8 +572,131 @@ def is_superadmin(current_user: User) -> bool:
     return current_user.role_id == SUPERADMIN_ROLE_ID
 
 
+def process_inventory_order_status(
+    db: Session,
+    order_id: int,
+    requested_status: str,
+):
+    try:
+        order = db.scalar(
+            select(SalesOrder)
+            .options(selectinload(SalesOrder.details))
+            .where(SalesOrder.order_id == order_id)
+            .with_for_update()
+        )
 
-@router.get("/items")
+        if order is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Sales order not found.",
+            )
+
+        current_status = order.status
+
+        if requested_status == "Accepted":
+            if current_status != "Pending":
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=(
+                        "Only Pending Sales Orders can be accepted "
+                        "by Inventory."
+                    ),
+                )
+
+            if not order.details:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=(
+                        "This order has no items and cannot be accepted."
+                    ),
+                )
+
+            reserve_missing_stock(db, order.details)
+
+            fully_reserved, _ = get_order_reservation_status(order)
+
+            if fully_reserved:
+                create_invoice_and_receivable_for_order(
+                    db,
+                    order,
+                )
+
+                order.status = "Preparing"
+
+                create_delivery_for_order(db, order)
+
+            else:
+                order.status = "Waiting for Stock"
+
+            db.commit()
+
+            return load_order(db, order_id)
+
+        if requested_status == "Preparing":
+            if current_status != "Waiting for Stock":
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=(
+                        "Only orders Waiting for Stock can be moved "
+                        "to Preparing."
+                    ),
+                )
+
+            reserve_missing_stock(db, order.details)
+
+            fully_reserved, _ = get_order_reservation_status(order)
+
+            if not fully_reserved:
+                order.status = "Waiting for Stock"
+
+                db.commit()
+
+                return load_order(db, order_id)
+
+            create_invoice_and_receivable_for_order(
+                db,
+                order,
+            )
+
+            order.status = "Preparing"
+
+            create_delivery_for_order(db, order)
+
+            db.commit()
+
+            return load_order(db, order_id)
+
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "This Sales Order status transition is not allowed here."
+            ),
+        )
+
+    except HTTPException:
+        db.rollback()
+        raise
+
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Unable to complete the order processing. "
+                "A related invoice, receivable, or delivery may "
+                "already exist."
+            ),
+        )
+
+    except Exception:
+        db.rollback()
+        raise
+
+
+@router.get(
+    "/items",
+    dependencies=[Depends(require_password_change_completed)],
+)
 def get_order_items(
     search: str | None = Query(default=None, max_length=150),
     db: Session = Depends(get_db),
@@ -509,11 +774,12 @@ def get_order_items(
     ]
 
 
-
-
 @router.get(
     "/finished-goods",
-    dependencies=[Depends(require_admin)],
+    dependencies=[
+        Depends(require_password_change_completed),
+        Depends(require_admin),
+    ],
 )
 def get_finished_goods(
     search: str | None = Query(default=None, max_length=150),
@@ -577,9 +843,13 @@ def get_finished_goods(
 
     return result
 
+
 @router.patch(
     "/items/{item_id}/selling-price",
-    dependencies=[Depends(require_admin)],
+    dependencies=[
+        Depends(require_password_change_completed),
+        Depends(require_admin),
+    ],
 )
 def update_selling_price(
     item_id: int,
@@ -657,9 +927,11 @@ def update_selling_price(
         db.rollback()
         raise
 
+
 @router.get(
     "",
     response_model=list[SalesOrderResponse],
+    dependencies=[Depends(require_password_change_completed)],
 )
 def get_orders(
     page: int = Query(default=1, ge=1),
@@ -681,6 +953,7 @@ def get_orders(
     "",
     response_model=SalesOrderResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_password_change_completed)],
 )
 def create_order(
     order_data: SalesOrderCreate,
@@ -939,6 +1212,7 @@ def create_order(
 @router.get(
     "/{order_id}",
     response_model=SalesOrderResponse,
+    dependencies=[Depends(require_password_change_completed)],
 )
 def get_order(
     order_id: int,
@@ -958,6 +1232,7 @@ def get_order(
 @router.patch(
     "/{order_id}/status",
     response_model=SalesOrderResponse,
+    dependencies=[Depends(require_password_change_completed)],
 )
 def update_order_status(
     order_id: int,
@@ -965,123 +1240,43 @@ def update_order_status(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    try:
-        order = db.scalar(
-            select(SalesOrder)
-            .options(selectinload(SalesOrder.details))
-            .where(SalesOrder.order_id == order_id)
-            .with_for_update()
-        )
-
-        if order is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Sales order not found.",
-            )
-
-        if not is_superadmin(current_user) and not is_inventory_user(current_user):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=(
-                    "Only Inventory staff or admins can update "
-                    "Sales order processing statuses."
-                ),
-            )
-
-        requested_status = status_data.status
-        current_status = order.status
-
-        if requested_status == "Accepted":
-            if current_status != "Pending":
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=(
-                        "Only Pending Sales Orders can be accepted "
-                        "by Inventory."
-                    ),
-                )
-
-            if not order.details:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=(
-                        "This order has no items and cannot be accepted."
-                    ),
-                )
-
-            reserve_missing_stock(db, order.details)
-
-            fully_reserved, _ = get_order_reservation_status(order)
-
-            if fully_reserved:
-                order.status = "Preparing"
-                create_delivery_for_order(db, order)
-            else:
-                order.status = "Waiting for Stock"
-
-            db.commit()
-            return load_order(db, order_id)
-
-        if requested_status == "Preparing":
-            if current_status != "Waiting for Stock":
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=(
-                        "Only orders Waiting for Stock can be moved "
-                        "to Preparing."
-                    ),
-                )
-
-            reserve_missing_stock(db, order.details)
-
-            fully_reserved, shortages = get_order_reservation_status(
-                order
-            )
-
-            if not fully_reserved:
-                shortage_details = "; ".join(
-                    (
-                        f"Item {entry['IM_ID']}: "
-                        f"{entry['reserved']}/{entry['requested']} reserved; "
-                        f"{entry['shortage']} still needed"
-                    )
-                    for entry in shortages
-                )
-
-                db.commit()
-
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail=(
-                        "The order is still waiting for stock. "
-                        f"{shortage_details}"
-                    ),
-                )
-
-            order.status = "Preparing"
-
-            create_delivery_for_order(db, order)
-
-            db.commit()
-            return load_order(db, order_id)
-
+    if not is_superadmin(current_user) and not is_inventory_user(current_user):
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=status.HTTP_403_FORBIDDEN,
             detail=(
-                "This Sales Order status transition is not allowed here."
+                "Only Inventory staff or admins can update "
+                "Sales order processing statuses."
             ),
         )
 
-    except HTTPException:
-        db.rollback()
-        raise
-
-    except Exception:
-        db.rollback()
-        raise
+    return process_inventory_order_status(
+        db=db,
+        order_id=order_id,
+        requested_status=status_data.status,
+    )
 
 
-@router.post("/{order_id}/cancel")
+@router.patch(
+    "/{order_id}/inventory-status",
+    response_model=SalesOrderResponse,
+    dependencies=[Depends(require_inventory_integration)],
+)
+def update_order_status_from_inventory(
+    order_id: int,
+    status_data: SalesOrderStatusUpdate,
+    db: Session = Depends(get_db),
+):
+    return process_inventory_order_status(
+        db=db,
+        order_id=order_id,
+        requested_status=status_data.status,
+    )
+
+
+@router.post(
+    "/{order_id}/cancel",
+    dependencies=[Depends(require_password_change_completed)],
+)
 def cancel_order(
     order_id: int,
     db: Session = Depends(get_db),

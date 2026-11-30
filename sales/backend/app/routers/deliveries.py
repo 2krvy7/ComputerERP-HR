@@ -1,3 +1,4 @@
+
 from collections import defaultdict
 from datetime import datetime
 import re
@@ -9,7 +10,6 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
 from app.core.roles import (
-    ADMIN_ROLE_ID,
     ADMIN_ROLE_IDS,
     STAFF_ROLE_ID,
     SUPERADMIN_ROLE_ID,
@@ -17,6 +17,9 @@ from app.core.roles import (
 from app.dependencies.auth import (
     get_current_user,
     require_password_change_completed,
+)
+from app.dependencies.integration_auth import (
+    require_inventory_integration,
 )
 from app.models.user import User
 from app.models.delivery import Delivery
@@ -34,7 +37,6 @@ from app.schemas.delivery import (
 router = APIRouter(
     prefix="/api/deliveries",
     tags=["Deliveries"],
-    dependencies=[Depends(require_password_change_completed)],
 )
 
 FINISHED_GOODS_TYPES = {
@@ -103,7 +105,7 @@ def is_inventory_user(user: User) -> bool:
         user.dept_id == INVENTORY_DEPT_ID
         and user.role_id in (
             STAFF_ROLE_ID,
-            ADMIN_ROLE_ID,
+            next(iter(ADMIN_ROLE_IDS - {SUPERADMIN_ROLE_ID}), STAFF_ROLE_ID),
         )
     )
 
@@ -113,7 +115,7 @@ def is_sales_user(user: User) -> bool:
         user.dept_id == SALES_DEPT_ID
         and user.role_id in (
             STAFF_ROLE_ID,
-            ADMIN_ROLE_ID,
+            next(iter(ADMIN_ROLE_IDS - {SUPERADMIN_ROLE_ID}), STAFF_ROLE_ID),
         )
     )
 
@@ -461,9 +463,64 @@ def deduct_delivery_stock(
         )
 
 
+def release_delivery(
+    db: Session,
+    delivery: Delivery,
+    logged_by: str,
+):
+    current_status = normalize_status(delivery.status)
+
+    if current_status == RELEASED_INVENTORY:
+        return
+
+    if current_status != PENDING_SALES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Invalid delivery status transition: "
+                f"{current_status} to {RELEASED_INVENTORY}."
+            ),
+        )
+
+    order = db.scalar(
+        select(SalesOrder)
+        .options(selectinload(SalesOrder.details))
+        .where(
+            SalesOrder.order_id == delivery.order_id
+        )
+        .with_for_update()
+    )
+
+    if order is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Related sales order not found.",
+        )
+
+    if order.status != "Preparing":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "Only Sales Orders with Preparing status "
+                "can be released by Inventory."
+            ),
+        )
+
+    deduct_delivery_stock(
+        db=db,
+        delivery=delivery,
+        order=order,
+        logged_by=logged_by,
+    )
+
+    order.status = "Released to Sales"
+    delivery.status = RELEASED_INVENTORY
+
+
 @router.get(
     "",
     response_model=list[DeliveryResponse],
+    dependencies=[Depends(require_password_change_completed)],
 )
 def get_deliveries(
     db: Session = Depends(get_db),
@@ -481,7 +538,10 @@ def get_deliveries(
     ]
 
 
-@router.get("/warehouses")
+@router.get(
+    "/warehouses",
+    dependencies=[Depends(require_password_change_completed)],
+)
 def get_warehouses(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -506,6 +566,7 @@ def get_warehouses(
 @router.get(
     "/{delivery_id}",
     response_model=DeliveryResponse,
+    dependencies=[Depends(require_password_change_completed)],
 )
 def get_delivery(
     delivery_id: int,
@@ -527,6 +588,7 @@ def get_delivery(
     "",
     response_model=DeliveryResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_password_change_completed)],
 )
 def create_delivery(
     delivery_data: DeliveryCreate,
@@ -659,8 +721,64 @@ def create_delivery(
 
 
 @router.patch(
+    "/{delivery_id}/inventory-release",
+    response_model=DeliveryResponse,
+)
+def inventory_release_delivery(
+    delivery_id: int,
+    db: Session = Depends(get_db),
+    authenticated: bool = Depends(require_inventory_integration),
+):
+    try:
+        delivery = db.scalar(
+            select(Delivery)
+            .where(
+                Delivery.delivery_id == delivery_id
+            )
+            .with_for_update()
+        )
+
+        if delivery is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Delivery record not found.",
+            )
+
+        release_delivery(
+            db=db,
+            delivery=delivery,
+            logged_by="INVENTORY_API",
+        )
+
+        db.commit()
+        db.refresh(delivery)
+
+        return build_delivery_response(db, delivery)
+
+    except HTTPException:
+        db.rollback()
+        raise
+
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "The operation conflicts with an existing stock "
+                "ledger entry. Check whether this delivery was "
+                "already processed."
+            ),
+        )
+
+    except Exception:
+        db.rollback()
+        raise
+
+
+@router.patch(
     "/{delivery_id}/status",
     response_model=DeliveryResponse,
+    dependencies=[Depends(require_password_change_completed)],
 )
 def update_delivery_status(
     delivery_id: int,
@@ -713,41 +831,28 @@ def update_delivery_status(
                 ),
             )
 
-        order = db.scalar(
-            select(SalesOrder)
-            .options(selectinload(SalesOrder.details))
-            .where(
-                SalesOrder.order_id == delivery.order_id
-            )
-            .with_for_update()
-        )
-
-        if order is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Related sales order not found.",
-            )
-
         if target_status == RELEASED_INVENTORY:
-            if order.status != "Preparing":
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=(
-                        "Only Sales Orders with Preparing status "
-                        "can be released by Inventory."
-                    ),
-                )
-
-            deduct_delivery_stock(
+            release_delivery(
                 db=db,
                 delivery=delivery,
-                order=order,
-                logged_by=current_user.user_id,
+                logged_by=str(current_user.user_id),
             )
 
-            order.status = "Released to Sales"
-
         elif target_status == RECEIVED_SALES:
+            order = db.scalar(
+                select(SalesOrder)
+                .where(
+                    SalesOrder.order_id == delivery.order_id
+                )
+                .with_for_update()
+            )
+
+            if order is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Related sales order not found.",
+                )
+
             if order.status != "Released to Sales":
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
@@ -756,6 +861,8 @@ def update_delivery_status(
                         "before Sales can receive it."
                     ),
                 )
+
+            delivery.status = RECEIVED_SALES
 
         elif target_status == RECEIVED_CUSTOMER:
             if (
@@ -772,8 +879,7 @@ def update_delivery_status(
 
             delivery.received_by = status_data.received_by.strip()
             delivery.received_at = datetime.now()
-
-        delivery.status = target_status
+            delivery.status = RECEIVED_CUSTOMER
 
         db.commit()
         db.refresh(delivery)
