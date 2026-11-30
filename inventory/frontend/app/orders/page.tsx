@@ -1,9 +1,9 @@
-
 "use client";
 
 import { Fragment, useEffect, useState } from "react";
 import DashboardLayout from "@/components/dashboardlayout";
 import { apiFetch } from "@/lib/api";
+import { Pagination, usePagination } from "@/components/pagination";
 
 const mainTabs = [
   "Upcoming Requests",
@@ -1357,6 +1357,41 @@ const displayedSalesOrders =
     ? pendingSalesOrders
     : preparingSalesOrders;
 
+  // ---- Paging (5 rows per page; cards 3 per page) ----
+  const upcomingPg = usePagination(upcomingRequests, 5);
+  const incPg = usePagination(procurementIncomingRequests, 5);
+  const prPg = usePagination(purchaseRequests, 5);
+  const poPg = usePagination(purchaseOrders, 5);
+  const grPg = usePagination(goodsReceived, 6);
+  const mrPg = usePagination(materialRequests, 5);
+  const relPg = usePagination(materialReleases, 3);
+  const puPg = usePagination(productionUpdates, 5);
+  const fgPg = usePagination(finishedGoods, 5);
+  const soPg = usePagination(displayedSalesOrders, 3);
+  const retPg = usePagination(salesReturns, 3);
+  const histPg = usePagination(salesReturnHistory, 5);
+
+  // Go back to page 1 when the user switches tab / section.
+  useEffect(() => {
+    soPg.setPage(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSection]);
+
+  // The pager for whatever list is currently on screen.
+  const activePager =
+    activeDepartment === "Upcoming Requests"
+      ? upcomingPg
+      : activeSection === "Purchase Requests"
+        ? purchaseRequestTab === "Incoming Requests" ? incPg : prPg
+        : activeSection === "Purchase Orders" ? poPg
+        : activeSection === "Goods Received" ? grPg
+        : activeSection === "Material Requests" ? mrPg
+        : activeSection === "Material Release" ? relPg
+        : activeSection === "Production Updates" ? puPg
+        : activeSection === "Finished Goods Received" ? fgPg
+        : activeSection === "Sales Orders" || activeSection === "Preparing Orders" ? soPg
+        : null; // Sales Returns pages itself (two lists on that screen)
+
   return (
     <DashboardLayout
       title="Orders"
@@ -1452,9 +1487,7 @@ const displayedSalesOrders =
                   </thead>
 
                   <tbody>
-                    {upcomingRequests.map((item) => {
-                      console.log("Item Type:", item.ItemType);
-
+                    {upcomingPg.pageItems.map((item) => {
                       return (
                       <tr
                         key={item.STOCK_ID}
@@ -1565,7 +1598,7 @@ const displayedSalesOrders =
           No pending material requests available.
         </p>
       ) : (
-        materialRequests.map((request) => {
+        mrPg.pageItems.map((request) => {
           const isExpanded = expandedMR === request.MR_ID;
 
           const allMaterialsReady =
@@ -1630,6 +1663,7 @@ const displayedSalesOrders =
                     onClick={() => {
                       handleReleaseMaterialRequest(request);
                     }}
+                    disabled={releasingMR === request.MR_ID}
                     className="whitespace-nowrap rounded-lg bg-[#365f68] px-4 py-2 text-xs font-semibold text-white hover:bg-[#24363B] disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     {releasingMR === request.MR_ID
@@ -1804,7 +1838,7 @@ const displayedSalesOrders =
           </thead>
 
           <tbody>
-            {productionUpdates.map((production) => (
+            {puPg.pageItems.map((production) => (
               <tr
                 key={production.Production_ID}
                 className="border-t border-[#DCE7EA] text-[#1F3338]"
@@ -1894,7 +1928,7 @@ const displayedSalesOrders =
           </thead>
 
           <tbody>
-            {finishedGoods.map((record) => (
+            {fgPg.pageItems.map((record) => (
               <Fragment key={record.Production_ID}>
               <tr className="border-t border-[#DCE7EA] text-[#1F3338]">
                 <td className="p-3">{record.Production_ID}</td>
@@ -2048,7 +2082,7 @@ const displayedSalesOrders =
                     No released material requests available.
                   </p>
                 ) : (
-                  materialReleases.map((request) => (
+                  relPg.pageItems.map((request) => (
                     <div
                       key={request.MR_ID}
                       className="rounded-xl border border-[#DCE7EA] p-5"
@@ -2203,7 +2237,7 @@ const displayedSalesOrders =
                           </thead>
 
                         <tbody>
-                          {procurementIncomingRequests.map((request) => (
+                          {incPg.pageItems.map((request) => (
                             <tr
                               key={request.RR_ID}
                               className="border-t border-[#DCE7EA] text-[#1F3338]"
@@ -2257,7 +2291,7 @@ const displayedSalesOrders =
                         </thead>
 
                         <tbody>
-                          {purchaseRequests.map((request) => (
+                          {prPg.pageItems.map((request) => (
                             <tr
                               key={request.PR_ID}
                               className="border-t border-[#DCE7EA] text-[#1F3338]"
@@ -2305,7 +2339,7 @@ const displayedSalesOrders =
                       No goods received records available.
                     </p>
                   ) : (
-                    goodsReceived.map((record) => (
+                    grPg.pageItems.map((record) => (
                       <div
                         key={record.GR_ID}
                         className="rounded-xl border border-[#DCE7EA] bg-white p-5 shadow-sm transition-shadow hover:shadow-md"
@@ -2506,7 +2540,7 @@ const displayedSalesOrders =
                     </thead>
 
                     <tbody>
-                      {purchaseOrders.map((order) => (
+                      {poPg.pageItems.map((order) => (
                         <tr
                           key={order.PO_ID}
                           className="border-t border-[#DCE7EA] text-[#1F3338]"
@@ -2601,7 +2635,7 @@ const displayedSalesOrders =
           </p>
         </div>
       ) : (
-        displayedSalesOrders.map((order) => (
+        soPg.pageItems.map((order) => (
           <div
             key={order.order_id}
             className="rounded-xl border border-[#DCE7EA] bg-white p-5 shadow-sm">
@@ -2881,7 +2915,7 @@ const displayedSalesOrders =
           </p>
         </div>
       ) : (
-        salesReturns.map((record) => {
+        retPg.pageItems.map((record) => {
           const input = returnInspectionInputs[record.return_id] || {
             acceptedQuantity: "",
             warehouseId: "",
@@ -3123,6 +3157,8 @@ const displayedSalesOrders =
           );
         })
       )}
+      <Pagination pg={retPg} />
+
         {/* Sales Returns History */}
       <div className="mt-8 space-y-4 border-t border-[#DCE7EA] pt-6">
         <div>
@@ -3172,7 +3208,7 @@ const displayedSalesOrders =
               </thead>
 
               <tbody className="divide-y divide-[#DCE7EA]">
-                {salesReturnHistory.map((record) => (
+                {histPg.pageItems.map((record) => (
                   <tr
                     key={record.LogID}
                     className="hover:bg-[#F8FAFA]"
@@ -3228,10 +3264,13 @@ const displayedSalesOrders =
             </table>
           </div>
         )}
+        <Pagination pg={histPg} />
       </div>
       
     </div>
   )}
+
+          {activePager && <Pagination pg={activePager} />}
 
           {/* Other Sections */}
             {activeDepartment !== "Upcoming Requests" &&

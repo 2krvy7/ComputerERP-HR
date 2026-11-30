@@ -14,7 +14,6 @@ router = APIRouter(
     tags=["Orders"]
 )
 
-
 # ==========================================
 # REQUEST MODELS
 # ==========================================
@@ -50,7 +49,6 @@ class SalesReturnInspection(BaseModel):
 # UPCOMING REQUESTS
 # ADMIN + STAFF
 # ==========================================
-
 
 @router.get("/upcoming-requests")
 def get_upcoming_requests(
@@ -140,7 +138,6 @@ def get_upcoming_requests(
 # CREATE RESTOCK REQUEST
 # ADMIN + STAFF
 # ==========================================
-
 
 @router.post("/restock-requests")
 def create_restock_request(
@@ -336,7 +333,6 @@ def update_stock_reorder_level(
         if conn is not None:
             conn.close()
 
-
 # ==========================================
 # INCOMING REQUESTS
 # ADMIN + STAFF
@@ -393,7 +389,6 @@ def get_incoming_requests(
     finally:
         if conn is not None:
             conn.close()
-
 
 # ==========================================
 # APPROVE RESTOCK REQUEST
