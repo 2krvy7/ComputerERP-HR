@@ -1,4 +1,7 @@
 
+import os
+import httpx
+
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
 from typing import Optional, Literal
@@ -1483,14 +1486,85 @@ def get_material_releases(
 
 
 
+
 # ==========================================
 # SALES ORDERS
 # INVENTORY ADMIN + STAFF
-# MAIN WAREHOUSE: WH_ID 14
+# SALES BACKEND INTEGRATION
 # ==========================================
 
 MAIN_WAREHOUSE_ID = 14
 
+
+# ==========================================
+# SALES API CONFIGURATION
+# ==========================================
+
+def call_sales_api(
+    method: str,
+    endpoint: str,
+    json_body: Optional[dict] = None
+):
+    sales_api_url = os.getenv("SALES_API_URL")
+    sales_token = os.getenv("SALES_INTEGRATION_TOKEN")
+
+    if not sales_api_url or not sales_token:
+        raise HTTPException(
+            status_code=500,
+            detail="Sales API configuration is missing."
+        )
+
+    url = f"{sales_api_url.rstrip('/')}{endpoint}"
+
+    headers = {
+        "Authorization": f"Bearer {sales_token}",
+        "Content-Type": "application/json"
+    }
+
+    try:
+        response = httpx.request(
+            method=method,
+            url=url,
+            headers=headers,
+            json=json_body,
+            timeout=30.0
+        )
+
+        try:
+            response_data = response.json()
+        except ValueError:
+            response_data = {}
+
+        if response.is_error:
+            error_detail = (
+                response_data.get("detail")
+                if isinstance(response_data, dict)
+                else None
+            )
+
+            raise HTTPException(
+                status_code=response.status_code,
+                detail=error_detail or "Sales API request failed."
+            )
+
+        return response_data
+
+    except httpx.TimeoutException:
+        raise HTTPException(
+            status_code=504,
+            detail="Sales API request timed out. Please check the order status before retrying."
+        )
+
+    except httpx.RequestError:
+        raise HTTPException(
+            status_code=502,
+            detail="Unable to connect to the Sales backend."
+        )
+
+
+# ==========================================
+# GET SALES ORDER ITEMS
+# ==========================================
 
 def get_sales_order_items(cur, order_id):
     cur.execute("""
@@ -1500,20 +1574,32 @@ def get_sales_order_items(cur, order_id):
             im."SKU",
             im."ItemType",
             SUM(sod.quantity) AS "QuantityRequested",
-            COALESCE(s.quantity_on_hand, 0) AS "AvailableStock"
+
+            GREATEST(
+                COALESCE(s.quantity_on_hand, 0)
+                - COALESCE(s.quantity_reserved, 0),
+                0
+            ) AS "AvailableStock"
+
         FROM sales_order_detail sod
+
         JOIN "ITEM_MASTER" im
             ON sod."IM_ID" = im."IM_ID"
+
         LEFT JOIN "STOCK" s
             ON s."IM_ID" = sod."IM_ID"
             AND s."WH_ID" = %s
+
         WHERE sod.order_id = %s
+
         GROUP BY
             sod."IM_ID",
             im."Item_Name",
             im."SKU",
             im."ItemType",
-            s.quantity_on_hand
+            s.quantity_on_hand,
+            s.quantity_reserved
+
         ORDER BY sod."IM_ID"
     """, (MAIN_WAREHOUSE_ID, order_id))
 
@@ -1521,7 +1607,28 @@ def get_sales_order_items(cur, order_id):
 
 
 # ==========================================
+# GET DELIVERY BY SALES ORDER
+# ==========================================
+
+def get_delivery_by_order(cur, order_id):
+    cur.execute("""
+        SELECT
+            delivery_id,
+            order_id,
+            "WH_ID",
+            status
+        FROM delivery
+        WHERE order_id = %s
+        ORDER BY delivery_id DESC
+        LIMIT 1
+    """, (order_id,))
+
+    return cur.fetchone()
+
+
+# ==========================================
 # GET SALES ORDERS
+# ADMIN + STAFF
 # ==========================================
 
 @router.get("/sales-orders")
@@ -1543,9 +1650,12 @@ def get_sales_orders(
                     c.customer_id,
                     c.name AS "CustomerName",
                     c.contact AS "CustomerContact"
+
                 FROM sales_order so
+
                 JOIN customers c
                     ON so.customer_id = c.customer_id
+
                 ORDER BY
                     so.order_date DESC,
                     so.order_id DESC
@@ -1556,10 +1666,11 @@ def get_sales_orders(
             result = []
 
             for order in orders:
-                items = get_sales_order_items(
-                    cur,
-                    order["order_id"]
-                )
+                order_id = order["order_id"]
+
+                items = get_sales_order_items(cur, order_id)
+
+                delivery = get_delivery_by_order(cur, order_id)
 
                 all_finished = (
                     len(items) > 0
@@ -1578,15 +1689,35 @@ def get_sales_orders(
                 )
 
                 order["items"] = items
+
                 order["warehouse"] = "Warehouse A"
                 order["WH_ID"] = MAIN_WAREHOUSE_ID
+
                 order["all_available"] = all_available
+
+                order["delivery_id"] = (
+                    delivery["delivery_id"]
+                    if delivery else None
+                )
+
+                order["delivery_status"] = (
+                    delivery["status"]
+                    if delivery else None
+                )
+
+                order["delivery_WH_ID"] = (
+                    delivery["WH_ID"]
+                    if delivery else None
+                )
 
                 result.append(order)
 
             return result
 
     except Exception as e:
+        if isinstance(e, HTTPException):
+            raise
+
         raise HTTPException(
             status_code=500,
             detail=str(e)
@@ -1599,7 +1730,8 @@ def get_sales_orders(
 
 # ==========================================
 # ACCEPT SALES ORDER
-# PENDING -> ACCEPTED
+# PENDING -> SALES API
+# SALES DECIDES PREPARING OR WAITING FOR STOCK
 # ==========================================
 
 @router.post("/sales-orders/{order_id}/accept")
@@ -1617,7 +1749,6 @@ def accept_sales_order(
                 SELECT order_id, status
                 FROM sales_order
                 WHERE order_id = %s
-                FOR UPDATE
             """, (order_id,))
 
             order = cur.fetchone()
@@ -1634,29 +1765,24 @@ def accept_sales_order(
                     detail="Only Pending Sales Orders can be accepted."
                 )
 
-            cur.execute("""
-                UPDATE sales_order
-                SET status = 'Accepted'
-                WHERE order_id = %s
-            """, (order_id,))
-
-        conn.commit()
+        # Inventory does not update the Sales Order directly.
+        # Sales handles reservation and order status.
+        sales_result = call_sales_api(
+            method="PATCH",
+            endpoint=f"/api/orders/{order_id}/inventory-status",
+            json_body={"status": "Accepted"}
+        )
 
         return {
-            "message": "Sales Order accepted successfully.",
+            "message": "Sales Order acceptance processed by Sales.",
             "order_id": order_id,
-            "status": "Accepted"
+            "sales_response": sales_result
         }
 
     except HTTPException:
-        if conn is not None:
-            conn.rollback()
         raise
 
     except Exception as e:
-        if conn is not None:
-            conn.rollback()
-
         raise HTTPException(
             status_code=500,
             detail=str(e)
@@ -1668,9 +1794,8 @@ def accept_sales_order(
 
 
 # ==========================================
-# CHECK STOCK AND PREPARE SALES ORDER
-# ACCEPTED / WAITING FOR STOCK
-# -> PREPARING OR WAITING FOR STOCK
+# PREPARE SALES ORDER
+# WAITING FOR STOCK -> SALES API
 # ==========================================
 
 @router.post("/sales-orders/{order_id}/prepare")
@@ -1684,12 +1809,10 @@ def prepare_sales_order(
         conn = get_db_connection()
 
         with conn.cursor(row_factory=dict_row) as cur:
-
             cur.execute("""
                 SELECT order_id, status
                 FROM sales_order
                 WHERE order_id = %s
-                FOR UPDATE
             """, (order_id,))
 
             order = cur.fetchone()
@@ -1700,111 +1823,33 @@ def prepare_sales_order(
                     detail="Sales Order not found."
                 )
 
-            if order["status"] not in (
-                "Accepted",
-                "Waiting for Stock"
-            ):
+            if order["status"] != "Waiting for Stock":
                 raise HTTPException(
                     status_code=409,
                     detail=(
-                        "Only Accepted or Waiting for Stock "
-                        "orders can proceed to preparation."
+                        "Only orders with Waiting for Stock status "
+                        "can be prepared again."
                     )
                 )
 
-            # Get the complete finished PC order details.
-            items = get_sales_order_items(cur, order_id)
-
-            if not items:
-                raise HTTPException(
-                    status_code=400,
-                    detail="This Sales Order has no items."
-                )
-
-            if any(
-                item["ItemType"] != "Finished"
-                for item in items
-            ):
-                raise HTTPException(
-                    status_code=400,
-                    detail=(
-                        "Sales Orders must contain finished "
-                        "products only."
-                    )
-                )
-
-            # Lock Main Warehouse stock records.
-            all_available = True
-            unavailable_items = []
-
-            for item in items:
-                cur.execute("""
-                    SELECT
-                        "STOCK_ID",
-                        quantity_on_hand
-                    FROM "STOCK"
-                    WHERE "IM_ID" = %s
-                      AND "WH_ID" = %s
-                    FOR UPDATE
-                """, (
-                    item["IM_ID"],
-                    MAIN_WAREHOUSE_ID
-                ))
-
-                stock = cur.fetchone()
-
-                available = (
-                    stock["quantity_on_hand"]
-                    if stock else 0
-                )
-
-                if available < item["QuantityRequested"]:
-                    all_available = False
-
-                    unavailable_items.append({
-                        "Item_Name": item["Item_Name"],
-                        "Requested": item["QuantityRequested"],
-                        "Available": available
-                    })
-
-            if all_available:
-                new_status = "Preparing"
-                message = (
-                    "All finished products are available. "
-                    "The order can now be prepared."
-                )
-            else:
-                new_status = "Waiting for Stock"
-                message = (
-                    "Main Warehouse stock is insufficient. "
-                    "The order is waiting for stock."
-                )
-
-            cur.execute("""
-                UPDATE sales_order
-                SET status = %s
-                WHERE order_id = %s
-            """, (new_status, order_id))
-
-        conn.commit()
+        # Sales checks and reserves stock.
+        # Sales creates the Delivery when reservation is complete.
+        sales_result = call_sales_api(
+            method="PATCH",
+            endpoint=f"/api/orders/{order_id}/inventory-status",
+            json_body={"status": "Preparing"}
+        )
 
         return {
-            "message": message,
+            "message": "Sales preparation request processed.",
             "order_id": order_id,
-            "status": new_status,
-            "warehouse": "Warehouse A",
-            "unavailable_items": unavailable_items
+            "sales_response": sales_result
         }
 
     except HTTPException:
-        if conn is not None:
-            conn.rollback()
         raise
 
     except Exception as e:
-        if conn is not None:
-            conn.rollback()
-
         raise HTTPException(
             status_code=500,
             detail=str(e)
@@ -1816,9 +1861,9 @@ def prepare_sales_order(
 
 
 # ==========================================
-# RELEASE FINISHED PC TO SALES
-# PREPARING -> RELEASED TO SALES
-# DEDUCT STOCK ONLY UPON RELEASE
+# RELEASE FINISHED GOODS TO SALES
+# PREPARING -> SALES DELIVERY RELEASE API
+# SALES HANDLES STOCK DEDUCTION AND LEDGER
 # ==========================================
 
 @router.post("/sales-orders/{order_id}/release")
@@ -1833,12 +1878,11 @@ def release_sales_order(
 
         with conn.cursor(row_factory=dict_row) as cur:
 
-            # 1. Lock the Sales Order.
+            # 1. Check Sales Order.
             cur.execute("""
                 SELECT order_id, status
                 FROM sales_order
                 WHERE order_id = %s
-                FOR UPDATE
             """, (order_id,))
 
             order = cur.fetchone()
@@ -1855,236 +1899,45 @@ def release_sales_order(
                     detail="Only Preparing orders can be released."
                 )
 
-            # 2. Verify the Main Warehouse.
-            cur.execute("""
-                SELECT "WH_ID", "Warehouse_Name"
-                FROM "WAREHOUSE"
-                WHERE "WH_ID" = %s
-                FOR UPDATE
-            """, (MAIN_WAREHOUSE_ID,))
+            # 2. Retrieve the Delivery created by Sales.
+            delivery = get_delivery_by_order(
+                cur,
+                order_id
+            )
 
-            warehouse = cur.fetchone()
-
-            if warehouse is None:
+            if delivery is None:
                 raise HTTPException(
                     status_code=404,
-                    detail="Warehouse A was not found."
+                    detail="Delivery record not found for this Sales Order."
                 )
 
-            # 3. Get all ordered finished products.
-            items = get_sales_order_items(cur, order_id)
+            delivery_id = delivery["delivery_id"]
 
-            if not items:
+            if delivery["status"] != "pending-sales":
                 raise HTTPException(
-                    status_code=400,
-                    detail="This Sales Order has no items."
-                )
-
-            if any(
-                item["ItemType"] != "Finished"
-                for item in items
-            ):
-                raise HTTPException(
-                    status_code=400,
-                    detail="Only finished products can be released."
-                )
-
-            # 4. Lock and validate ALL stock first.
-            # Nothing is deducted unless every item is available.
-            for item in items:
-                cur.execute("""
-                    SELECT
-                        "STOCK_ID",
-                        quantity_on_hand
-                    FROM "STOCK"
-                    WHERE "IM_ID" = %s
-                      AND "WH_ID" = %s
-                    FOR UPDATE
-                """, (
-                    item["IM_ID"],
-                    MAIN_WAREHOUSE_ID
-                ))
-
-                stock = cur.fetchone()
-
-                available = (
-                    stock["quantity_on_hand"]
-                    if stock else 0
-                )
-
-                if available < item["QuantityRequested"]:
-                    raise HTTPException(
-                        status_code=409,
-                        detail=(
-                            f"Insufficient stock for "
-                            f"{item['Item_Name']}. "
-                            f"Requested: {item['QuantityRequested']}, "
-                            f"Available: {available}."
-                        )
+                    status_code=409,
+                    detail=(
+                        "Delivery is not waiting for Inventory release. "
+                        f"Current status: {delivery['status']}."
                     )
-
-            # 5. Create the pickup/release record.
-            # This also lets the Sales backend identify
-            # that inventory has already released the order.
-            cur.execute("""
-                INSERT INTO delivery (
-                    order_id,
-                    "WH_ID",
-                    delivery_date,
-                    delivery_address,
-                    status
                 )
-                VALUES (
-                    %s,
-                    %s,
-                    CURRENT_DATE,
-                    'Store Pickup',
-                    'Released to Sales'
-                )
-                RETURNING delivery_id
-            """, (
-                order_id,
-                MAIN_WAREHOUSE_ID
-            ))
 
-            delivery = cur.fetchone()
-            reference_no = f"DEL-{delivery['delivery_id']}"
-
-            # 6. Deduct stock and record STOCK_OUT.
-            for item in items:
-                im_id = item["IM_ID"]
-                quantity = item["QuantityRequested"]
-
-                cur.execute("""
-                    UPDATE "STOCK"
-                    SET quantity_on_hand =
-                        quantity_on_hand - %s
-                    WHERE "IM_ID" = %s
-                      AND "WH_ID" = %s
-                """, (
-                    quantity,
-                    im_id,
-                    MAIN_WAREHOUSE_ID
-                ))
-
-                cur.execute("""
-                    INSERT INTO "STOCK_LEDGER" (
-                        "IM_ID",
-                        "WH_ID",
-                        "TransactionType",
-                        "Quantity",
-                        "ActualQuantity",
-                        "ReferenceNo",
-                        "LoggedBy",
-                        "LogDate",
-                        "Remarks"
-                    )
-                    VALUES (
-                        %s,
-                        %s,
-                        'STOCK_OUT',
-                        %s,
-                        %s,
-                        %s,
-                        %s,
-                        CURRENT_TIMESTAMP,
-                        %s
-                    )
-                """, (
-                    im_id,
-                    MAIN_WAREHOUSE_ID,
-                    quantity,
-                    quantity,
-                    reference_no,
-                    user["sub"],
-                    f"Finished product released to Sales for Order #{order_id}."
-                ))
-
-            # 7. Update Sales Order status.
-            cur.execute("""
-                UPDATE sales_order
-                SET status = 'Released to Sales'
-                WHERE order_id = %s
-            """, (order_id,))
-
-        conn.commit()
+        # 3. Ask Sales to release the Delivery.
+        # Sales deducts physical stock and records STOCK_OUT.
+        sales_result = call_sales_api(
+            method="PATCH",
+            endpoint=f"/api/deliveries/{delivery_id}/inventory-release"
+        )
 
         return {
-            "message": "Finished products released to Sales successfully.",
+            "message": "Delivery released successfully by Sales.",
             "order_id": order_id,
-            "delivery_id": delivery["delivery_id"],
-            "reference_no": reference_no,
-            "warehouse": warehouse["Warehouse_Name"],
-            "status": "Released to Sales"
+            "delivery_id": delivery_id,
+            "sales_response": sales_result
         }
 
     except HTTPException:
-        if conn is not None:
-            conn.rollback()
         raise
-
-    except Exception as e:
-        if conn is not None:
-            conn.rollback()
-
-        raise HTTPException(
-            status_code=500,
-            detail=str(e)
-        )
-
-    finally:
-        if conn is not None:
-            conn.close()
-
-
-# ==========================================
-# PRODUCTION UPDATES
-# ADMIN + STAFF
-# READ-ONLY PRODUCTION MONITORING
-# ==========================================
-
-@router.get("/production-updates")
-def get_production_updates(
-    user: dict = Depends(require_inventory)
-):
-    conn = None
-
-    try:
-        conn = get_db_connection()
-
-        with conn.cursor(row_factory=dict_row) as cur:
-            cur.execute("""
-                SELECT
-                    p."Production_ID",
-                    p."ProductionOrder_ID",
-                    p."PM_ID",
-                    pm."IM_ID",
-                    im."Item_Name",
-                    im."SKU",
-                    p."WH_ID",
-                    w."Warehouse_Name",
-                    p."QuantityRequired",
-                    p."QuantityProduced",
-                    p."StartDate",
-                    p."Deadline",
-                    p."status"
-
-                FROM "PRODUCTION" p
-
-                LEFT JOIN "PRODUCT_MASTER" pm
-                    ON p."PM_ID" = pm."PM_ID"
-
-                LEFT JOIN "ITEM_MASTER" im
-                    ON pm."IM_ID" = im."IM_ID"
-
-                LEFT JOIN "WAREHOUSE" w
-                    ON p."WH_ID" = w."WH_ID"
-
-                ORDER BY
-                    p."Production_ID" DESC
-            """)
-
-            return cur.fetchall()
 
     except Exception as e:
         raise HTTPException(
