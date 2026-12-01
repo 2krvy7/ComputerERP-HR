@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.services.finance import (
-    get_finance_pricing_alerts,
+    get_finance_minimum_prices,
     get_finance_minimum_selling_price,
 )
 
@@ -807,41 +807,15 @@ def get_finished_goods(
         statement.order_by(ItemMaster.IM_ID.desc())
     ).all()
 
-    finance_alerts = get_finance_pricing_alerts()
+    minimum_prices = get_finance_minimum_prices()
 
-    minimum_prices: dict[int, Decimal] = {}
-
-    for alert in finance_alerts:
-        product_id = alert.get("productID")
-
-        if product_id is None:
-            continue
-
-        try:
-            product_id = int(product_id)
-            minimum_price = Decimal(
-                str(alert.get("minSellingPrice"))
-            )
-        except (TypeError, ValueError, ArithmeticError):
-            continue
-
-        if not minimum_price.is_finite() or minimum_price < 0:
-            continue
-
-        if product_id not in minimum_prices:
-            minimum_prices[product_id] = minimum_price
-
-    result = []
-
-    for item in items:
-        result.append(
-            get_item_pricing_data(
-                item,
-                minimum_prices.get(item.IM_ID),
-            )
+    return [
+        get_item_pricing_data(
+            item,
+            minimum_prices.get(item.IM_ID),
         )
-
-    return result
+        for item in items
+    ]
 
 
 @router.patch(
@@ -1271,7 +1245,6 @@ def update_order_status_from_inventory(
         order_id=order_id,
         requested_status=status_data.status,
     )
-
 
 
 @router.post(
