@@ -318,7 +318,9 @@ def release_order_reservations(
                 int(stock.quantity_reserved or 0) - quantity
             )
 
-        detail.stock_allocations = []
+            allocation["released"] = True
+
+        detail.stock_allocations = allocations
 
 
 def create_delivery_for_order(
@@ -598,9 +600,7 @@ def process_inventory_order_status(
             if not order.details:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=(
-                        "This order has no items and cannot be accepted."
-                    ),
+                    detail="This order has no items and cannot be accepted.",
                 )
 
             reserve_missing_stock(db, order.details)
@@ -660,9 +660,7 @@ def process_inventory_order_status(
 
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=(
-                "This Sales Order status transition is not allowed here."
-            ),
+            detail="This Sales Order status transition is not allowed here.",
         )
 
     except HTTPException:
@@ -675,8 +673,7 @@ def process_inventory_order_status(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
                 "Unable to complete the order processing. "
-                "A related invoice, receivable, or delivery may "
-                "already exist."
+                "A related invoice, receivable, or delivery may already exist."
             ),
         )
 
@@ -944,233 +941,296 @@ def create_order(
             detail="Only Sales staff or admins can submit Sales order requests.",
         )
 
-    customer = db.get(Customer, order_data.customer_id)
-
-    if customer is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Customer not found.",
-        )
-
-    if not customer.status:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="This customer is inactive.",
-        )
-
-    quotation = None
-
-    if order_data.quotation_id is not None:
-        quotation = db.get(SalesQuotation, order_data.quotation_id)
-
-        if quotation is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Quotation not found.",
-            )
-
-        if quotation.customer_id != order_data.customer_id:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Quotation does not belong to this customer.",
-            )
-
-        if quotation.status != "Accepted":
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Only accepted quotations can be converted to orders.",
-            )
-
-        existing_order = db.scalar(
-            select(SalesOrder).where(
-                SalesOrder.quotation_id == order_data.quotation_id
-            )
-        )
-
-        if existing_order is not None:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="This quotation has already been converted to an order.",
-            )
-
-    if not order_data.details:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Please add at least one item to the sales order.",
-        )
-
-    requested_quantities = defaultdict(int)
-
-    for detail in order_data.details:
-        if detail.quantity <= 0:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Item quantities must be greater than zero.",
-            )
-
-        requested_quantities[detail.IM_ID] += detail.quantity
-
-    items = db.scalars(
-        select(ItemMaster).where(
-            ItemMaster.IM_ID.in_(requested_quantities.keys())
-        )
-    ).all()
-
-    items_by_id = {
-        item.IM_ID: item
-        for item in items
-    }
-
-    for item_id in requested_quantities:
-        item = items_by_id.get(item_id)
-
-        if item is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Item with ID {item_id} was not found.",
-            )
-
-        if not is_finished_good(item):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=(
-                    f"{item.Item_Name} is not a Finished Good. "
-                    "Only Finished Goods can be added to Sales Orders."
-                ),
-            )
-
-        if not is_active_item(item):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"{item.Item_Name} is inactive and cannot be ordered.",
-            )
-
-    order_details = []
-    order_total = Decimal("0.00")
-
-    for detail in order_data.details:
-        item = items_by_id[detail.IM_ID]
-
-        if item.Price is None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Item {item.Item_Name} has no available price.",
-            )
-
-        unit_price = Decimal(str(item.Price))
-        discount = Decimal(str(detail.discount))
-
-        if not discount.is_finite() or discount < 0 or discount > 100:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Discount must be between 0 and 100.",
-            )
-
-        gross_total = Decimal(detail.quantity) * unit_price
-        discount_amount = gross_total * discount / Decimal("100")
-        line_total = (gross_total - discount_amount).quantize(
-            Decimal("0.01"),
-            rounding=ROUND_HALF_UP,
-        )
-
-        order_total += line_total
-
-        order_details.append({
-            "IM_ID": item.IM_ID,
-            "quantity": detail.quantity,
-            "unit_price": unit_price,
-            "discount": discount,
-            "line_total": line_total,
-        })
-
-    order_total = order_total.quantize(
-        Decimal("0.01"),
-        rounding=ROUND_HALF_UP,
-    )
-
-    tax_type = (
-        quotation.tax_type
-        if quotation is not None
-        else order_data.tax_type
-    )
-
-    tax_rate = Decimal(str(
-        quotation.tax_rate
-        if quotation is not None
-        else order_data.tax_rate or "0.00"
-    ))
-
-    installment_months = (
-        quotation.installment_months
-        if quotation is not None
-        else order_data.installment_months
-    )
-
-    interest_rates = {
-        1: Decimal("0.00"),
-        3: Decimal("3.00"),
-        6: Decimal("5.00"),
-        12: Decimal("10.00"),
-    }
-
-    interest_rate = interest_rates.get(installment_months)
-
-    if interest_rate is None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid installment period. Allowed periods are 1, 3, 6, or 12 months.",
-        )
-
-    tax_amount = (
-        order_total * tax_rate / Decimal("100")
-    ).quantize(
-        Decimal("0.01"),
-        rounding=ROUND_HALF_UP,
-    )
-
-    interest_amount = (
-        order_total * interest_rate / Decimal("100")
-    ).quantize(
-        Decimal("0.01"),
-        rounding=ROUND_HALF_UP,
-    )
-
-    quotation_total = (
-        order_total + tax_amount + interest_amount
-    ).quantize(
-        Decimal("0.01"),
-        rounding=ROUND_HALF_UP,
-    )
-
     try:
-        if quotation is None:
-            quotation = SalesQuotation(
-                customer_id=order_data.customer_id,
-                quotation_date=order_data.order_date or date.today(),
-                status="Draft",
-                total_amount=quotation_total,
-                tax_type=tax_type,
-                tax_rate=tax_rate,
-                tax_amount=tax_amount,
-                installment_months=installment_months,
-                interest_rate=interest_rate,
-                interest_amount=interest_amount,
+        customer = db.get(Customer, order_data.customer_id)
+
+        if customer is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Customer not found.",
             )
 
-            db.add(quotation)
-            db.flush()
+        if not customer.status:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="This customer is inactive.",
+            )
 
-            for detail in order_details:
-                db.add(
-                    SalesQuotationDetail(
-                        quotation_id=quotation.quotation_id,
-                        **detail,
-                    )
+        quotation = None
+
+        if order_data.quotation_id is not None:
+            quotation = db.scalar(
+                select(SalesQuotation)
+                .options(selectinload(SalesQuotation.details))
+                .where(
+                    SalesQuotation.quotation_id == order_data.quotation_id
                 )
+                .with_for_update()
+            )
+
+            if quotation is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Quotation not found.",
+                )
+
+            if quotation.customer_id != order_data.customer_id:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Quotation does not belong to this customer.",
+                )
+
+            if quotation.status != "Accepted":
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Only accepted quotations can be converted to orders.",
+                )
+
+            if not quotation.details:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="The accepted quotation has no items.",
+                )
+
+            existing_order = db.scalar(
+                select(SalesOrder).where(
+                    SalesOrder.quotation_id == quotation.quotation_id
+                )
+            )
+
+            if existing_order is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="This quotation has already been converted to an order.",
+                )
+
+            quotation_item_ids = {
+                detail.IM_ID
+                for detail in quotation.details
+            }
+
+            quotation_items = db.scalars(
+                select(ItemMaster).where(
+                    ItemMaster.IM_ID.in_(quotation_item_ids)
+                )
+            ).all()
+
+            quotation_items_by_id = {
+                item.IM_ID: item
+                for item in quotation_items
+            }
+
+            source_details = []
+
+            for detail in quotation.details:
+                item = quotation_items_by_id.get(detail.IM_ID)
+
+                if item is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail=(
+                            f"Quotation item ID {detail.IM_ID} "
+                            "could not be found."
+                        ),
+                    )
+
+                if not is_finished_good(item):
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=(
+                            f"{item.Item_Name} is not a Finished Good "
+                            "and cannot be converted into a Sales Order."
+                        ),
+                    )
+
+                if not is_active_item(item):
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=(
+                            f"{item.Item_Name} is inactive and cannot "
+                            "be ordered."
+                        ),
+                    )
+
+                source_details.append({
+                    "IM_ID": detail.IM_ID,
+                    "quantity": int(detail.quantity),
+                    "unit_price": Decimal(str(detail.unit_price)),
+                    "discount": Decimal(str(detail.discount)),
+                    "line_total": Decimal(str(detail.line_total)),
+                })
+
+            tax_type = quotation.tax_type
+            tax_rate = Decimal(str(quotation.tax_rate))
+            tax_amount = Decimal(str(quotation.tax_amount))
+            installment_months = int(quotation.installment_months)
+
+            interest_rates = {
+                1: Decimal("0.00"),
+                3: Decimal("3.00"),
+                6: Decimal("5.00"),
+                12: Decimal("10.00"),
+            }
+
+            interest_rate = interest_rates.get(installment_months)
+
+            if interest_rate is None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Invalid installment period in quotation.",
+                )
+
+            if Decimal(str(quotation.interest_rate)) != interest_rate:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Quotation installment interest rate is inconsistent.",
+                )
+
+            order_total = sum(
+                (
+                    detail["line_total"]
+                    for detail in source_details
+                ),
+                Decimal("0.00"),
+            ).quantize(
+                Decimal("0.01"),
+                rounding=ROUND_HALF_UP,
+            )
+
+        else:
+            if not order_data.details:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Please add at least one item to the sales order.",
+                )
+
+            source_details = []
+            requested_quantities = defaultdict(int)
+
+            for detail in order_data.details:
+                requested_quantities[detail.IM_ID] += detail.quantity
+
+            items = db.scalars(
+                select(ItemMaster).where(
+                    ItemMaster.IM_ID.in_(requested_quantities.keys())
+                )
+            ).all()
+
+            items_by_id = {
+                item.IM_ID: item
+                for item in items
+            }
+
+            for item_id in requested_quantities:
+                item = items_by_id.get(item_id)
+
+                if item is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail=f"Item with ID {item_id} was not found.",
+                    )
+
+                if not is_finished_good(item):
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=(
+                            f"{item.Item_Name} is not a Finished Good. "
+                            "Only Finished Goods can be added to Sales Orders."
+                        ),
+                    )
+
+                if not is_active_item(item):
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"{item.Item_Name} is inactive and cannot be ordered.",
+                    )
+
+            order_total = Decimal("0.00")
+
+            for detail in order_data.details:
+                item = items_by_id[detail.IM_ID]
+
+                if item.Price is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Item {item.Item_Name} has no available price.",
+                    )
+
+                unit_price = Decimal(str(item.Price))
+                discount = Decimal(str(detail.discount))
+
+                if (
+                    not discount.is_finite()
+                    or discount < 0
+                    or discount > 100
+                ):
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Discount must be between 0 and 100.",
+                    )
+
+                gross_total = Decimal(detail.quantity) * unit_price
+                discount_amount = gross_total * discount / Decimal("100")
+
+                line_total = (
+                    gross_total - discount_amount
+                ).quantize(
+                    Decimal("0.01"),
+                    rounding=ROUND_HALF_UP,
+                )
+
+                order_total += line_total
+
+                source_details.append({
+                    "IM_ID": item.IM_ID,
+                    "quantity": detail.quantity,
+                    "unit_price": unit_price,
+                    "discount": discount,
+                    "line_total": line_total,
+                })
+
+            order_total = order_total.quantize(
+                Decimal("0.01"),
+                rounding=ROUND_HALF_UP,
+            )
+
+            tax_type = order_data.tax_type
+            tax_rate = Decimal(str(order_data.tax_rate or "0.00"))
+            installment_months = order_data.installment_months
+
+            interest_rates = {
+                1: Decimal("0.00"),
+                3: Decimal("3.00"),
+                6: Decimal("5.00"),
+                12: Decimal("10.00"),
+            }
+
+            interest_rate = interest_rates[installment_months]
+
+            tax_amount = (
+                order_total * tax_rate / Decimal("100")
+            ).quantize(
+                Decimal("0.01"),
+                rounding=ROUND_HALF_UP,
+            )
+
+        if (
+            not tax_rate.is_finite()
+            or tax_rate < 0
+            or tax_rate > 100
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid tax rate.",
+            )
 
         order = SalesOrder(
             customer_id=order_data.customer_id,
-            quotation_id=quotation.quotation_id,
+            quotation_id=(
+                quotation.quotation_id
+                if quotation is not None
+                else None
+            ),
             order_date=order_data.order_date or date.today(),
             status="Pending",
             total_amount=order_total,
@@ -1185,7 +1245,7 @@ def create_order(
 
         created_details = []
 
-        for detail in order_details:
+        for detail in source_details:
             order_detail = SalesOrderDetail(
                 order_id=order.order_id,
                 **detail,
@@ -1201,13 +1261,17 @@ def create_order(
 
         return load_order(db, order.order_id)
 
+    except HTTPException:
+        db.rollback()
+        raise
+
     except IntegrityError:
         db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
-                "Unable to create the sales order and its related quotation. "
-                "A duplicate or database constraint conflict may exist."
+                "Unable to create the sales order. "
+                "A duplicate quotation conversion or database constraint conflict may exist."
             ),
         )
 

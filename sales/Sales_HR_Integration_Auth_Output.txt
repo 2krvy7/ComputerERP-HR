@@ -1,0 +1,570 @@
+﻿
+========== ..\user\backend\security.py ==========
+
+import os
+from datetime import datetime, timedelta, timezone
+
+import jwt
+from dotenv import load_dotenv
+from fastapi import Depends, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+load_dotenv()
+
+SECRET = os.environ["JWT_SECRET"]
+ALGORITHM = "HS256"
+EXPIRE_HOURS = 8
+ROLE_SUPERADMIN = 1
+
+bearer = HTTPBearer(auto_error=False)  # also gives you an "Authorize" button in /docs
+
+
+def create_token(user: dict) -> str:
+    payload = {
+        "sub": user["UserID"],
+        "username": user["Username"],
+        "role_id": user["RoleID"],
+        "role": user["RoleName"],
+        "department": user["DeptID"],  # the code, e.g. "PR"
+        "must_change_password": user["must_change_password"],
+        "exp": datetime.now(timezone.utc) + timedelta(hours=EXPIRE_HOURS),
+    }
+    return jwt.encode(payload, SECRET, algorithm=ALGORITHM)
+
+
+def current_user(creds: HTTPAuthorizationCredentials | None = Depends(bearer)) -> dict:
+    if creds is None:
+        raise HTTPException(401, "Please log in")
+    try:
+        return jwt.decode(creds.credentials, SECRET, algorithms=[ALGORITHM])
+    except jwt.PyJWTError:
+        raise HTTPException(401, "Session expired, please log in again")
+
+
+def require_superadmin(user: dict = Depends(current_user)) -> dict:
+    if user.get("must_change_password"):
+        raise HTTPException(403, "Change your password first")
+    if user.get("role_id") != ROLE_SUPERADMIN:
+        raise HTTPException(403, "Superadmins only")
+    return user
+
+========== ..\user\backend\routers\auth.py ==========
+
+import bcrypt
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+
+from database import get_db_connection
+from security import create_token, current_user
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+
+USER_SQL = """
+    SELECT u."UserID", u."Username", u.email, u.password, u."RoleID", r."RoleName",
+           u."DeptID", u.must_change_password
+    FROM public."User" u
+    JOIN public."Roles" r ON r."RoleID" = u."RoleID"
+"""
+
+
+class LoginIn(BaseModel):
+    username: str
+    password: str
+
+
+class ChangePasswordIn(BaseModel):
+    old_password: str
+    new_password: str
+
+
+def password_ok(plain: str, stored: str) -> bool:
+    try:
+        return bcrypt.checkpw(plain.encode(), stored.encode())
+    except ValueError:  # old test accounts with a plain-text password aren't valid hashes
+        return False
+
+
+@router.post("/login")
+def login(body: LoginIn):
+    with get_db_connection() as conn:
+        user = conn.execute(
+            USER_SQL + ' WHERE LOWER(u."Username") = LOWER(%s)', (body.username.strip(),)
+        ).fetchone()
+    if not user or not password_ok(body.password, user["password"]):
+        raise HTTPException(401, "Wrong username or password")  # same message for both cases
+    return {
+        "token": create_token(user),
+        "must_change_password": user["must_change_password"],
+        "user": {
+            "UserID": user["UserID"],
+            "Username": user["Username"],
+            "role": user["RoleName"],
+            "department": user["DeptID"],
+        },
+    }
+
+
+@router.get("/me")
+def me(user: dict = Depends(current_user)):
+    return user
+
+
+@router.post("/change-password")
+def change_password(body: ChangePasswordIn, me: dict = Depends(current_user)):
+    if len(body.new_password) < 8:
+        raise HTTPException(400, "New password must be at least 8 characters")
+    if body.new_password == body.old_password:
+        raise HTTPException(400, "New password must be different from the old one")
+
+    with get_db_connection() as conn:
+        user = conn.execute(USER_SQL + ' WHERE u."UserID" = %s', (me["sub"],)).fetchone()
+        if not user or not password_ok(body.old_password, user["password"]):
+            raise HTTPException(401, "Current password is wrong")
+        hashed = bcrypt.hashpw(body.new_password.encode(), bcrypt.gensalt()).decode()
+        conn.execute(
+            'UPDATE public."User" SET password = %s, must_change_password = false WHERE "UserID" = %s',
+            (hashed, me["sub"]),
+        )
+    user["must_change_password"] = False
+    return {"message": "Password changed", "token": create_token(user)}  # fresh token without the flag
+
+========== ..\user\backend\routers\users.py ==========
+
+import re
+import secrets
+
+import bcrypt
+import psycopg
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+
+from database import get_db_connection
+from security import require_superadmin
+
+router = APIRouter(prefix="/users", tags=["users"], dependencies=[Depends(require_superadmin)])
+
+ALPHABET = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no look-alike characters
+
+
+class AccountIn(BaseModel):
+    employee_id: int
+    dept_id: str
+
+
+def one_time_password() -> str:
+    return "".join(secrets.choice(ALPHABET) for _ in range(10))
+
+
+def no_spaces(s: str | None) -> str:
+    return re.sub(r"\s+", "", s or "")
+
+
+# Employees (from HR's records) that don't have an account yet: fills the dropdown
+@router.get("/pending-employees")
+def pending_employees():
+    with get_db_connection() as conn:
+        return conn.execute(
+            """SELECT e.employee_id, e.first_name, e.last_name, e.email,
+            p.position_name, r."RoleName" AS role_name
+            FROM public."EmployeeRecords" e
+            LEFT JOIN public."Position" p ON p.position_id = e.position_id
+            LEFT JOIN public."Roles" r ON r."RoleID" = p."RoleID"
+            WHERE e."UserID" IS NULL
+            ORDER BY e.last_name, e.first_name"""
+        ).fetchall()
+
+
+@router.get("/")
+def list_users():
+    with get_db_connection() as conn:
+        return conn.execute(
+            """SELECT u."UserID", u."Username", u.email, r."RoleName", d."DeptName", u.must_change_password
+               FROM public."User" u
+               JOIN public."Roles" r ON r."RoleID" = u."RoleID"
+               LEFT JOIN public."Department" d ON d."DeptID" = u."DeptID"
+               ORDER BY u."UserID" """
+        ).fetchall()
+
+
+@router.get("/departments")
+def departments():
+    with get_db_connection() as conn:
+        return conn.execute(
+            'SELECT "DeptID", "DeptName" FROM public."Department" ORDER BY "DeptName"'
+        ).fetchall()
+
+
+@router.post("/", status_code=201)
+def create_account(body: AccountIn):
+    with get_db_connection() as conn:
+        emp = conn.execute(
+            """SELECT e.employee_id, e.first_name, e.last_name, e.email, e."UserID",
+              p.position_name, p."RoleID" AS role_id
+            FROM public."EmployeeRecords" e
+            LEFT JOIN public."Position" p ON p.position_id = e.position_id
+            WHERE e.employee_id = %s""",
+            (body.employee_id,),
+        ).fetchone()
+
+        if not emp:
+            raise HTTPException(404, "Employee record not found")
+        if emp["UserID"]:
+            raise HTTPException(409, "This employee already has an account")
+        if not emp["email"]:
+            raise HTTPException(400, "This employee record has no email")
+        if not emp["position_name"]:
+            raise HTTPException(400, "This employee has no position yet. Ask HR to assign one.")
+
+        # The role comes from the HR position: same name in Position and Roles
+        if emp["role_id"] == 1:
+            raise HTTPException(400, "A position can't map to the SuperAdmin role")
+        role_id = emp["role_id"]
+
+        dept = conn.execute(
+            'SELECT "DeptID" FROM public."Department" WHERE "DeptID" = %s', (body.dept_id,)
+        ).fetchone()
+        if not dept:
+            raise HTTPException(400, "Unknown department")
+        dept_id = dept["DeptID"]
+
+        # UserID = department code + running number, e.g. PR001
+        nxt = conn.execute(
+            """SELECT COALESCE(MAX(CAST(SUBSTRING("UserID" FROM %s::int) AS integer)), 0) + 1 AS n
+               FROM public."User" WHERE "UserID" ~ %s""",
+            (len(dept_id) + 1, f"^{dept_id}[0-9]+$"),
+        ).fetchone()["n"]
+        user_id = f"{dept_id}{nxt:03d}"
+
+        # Username = LastName-FirstName; add a number if someone already has it
+        base = f"{no_spaces(emp['last_name'])}-{no_spaces(emp['first_name'])}"
+        username, i = base, 1
+        while conn.execute(
+            'SELECT 1 FROM public."User" WHERE LOWER("Username") = LOWER(%s)', (username,)
+        ).fetchone():
+            i += 1
+            username = f"{base}{i}"
+
+        password = one_time_password()
+        hashed = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
+
+        try:
+            conn.execute(
+                """INSERT INTO public."User"
+                   ("UserID", "Username", email, password, "RoleID", "DeptID", must_change_password)
+                   VALUES (%s, %s, %s, %s, %s, %s, true)""",
+                (user_id, username, emp["email"], hashed, role_id, dept_id),
+            )
+        except psycopg.errors.UniqueViolation:
+            raise HTTPException(409, "That email or ID is already used by another account. Try again.")
+
+        conn.execute(
+            'UPDATE public."EmployeeRecords" SET "UserID" = %s WHERE employee_id = %s',
+            (user_id, body.employee_id),
+        )
+
+    # The plain password exists only in this response; the database keeps the hash
+    return {
+        "UserID": user_id,
+        "Username": username,
+        "email": emp["email"],
+        "one_time_password": password,
+    }
+
+
+@router.post("/{user_id}/reset-password")
+def reset_password(user_id: str):
+    password = one_time_password()
+    hashed = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
+    with get_db_connection() as conn:
+        row = conn.execute(
+            """UPDATE public."User" SET password = %s, must_change_password = true
+               WHERE "UserID" = %s RETURNING "UserID", "Username" """,
+            (hashed, user_id),
+        ).fetchone()
+    if not row:
+        raise HTTPException(404, "User not found")
+    return {**row, "one_time_password": password}
+
+========== ..\hr\backend\auth.py ==========
+
+import os
+
+import jwt
+from dotenv import load_dotenv
+from fastapi import Depends, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+load_dotenv()
+
+# This MUST be the same JWT_SECRET used by the login/user service.
+SECRET = os.environ["JWT_SECRET"]
+
+# HR department
+DEPT = "HR"
+
+bearer = HTTPBearer(auto_error=False)
+
+
+# =========================
+# GET CURRENT USER
+# =========================
+
+def current_user(
+    creds: HTTPAuthorizationCredentials | None = Depends(bearer)
+) -> dict:
+    if creds is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Please log in"
+        )
+
+    try:
+        return jwt.decode(
+            creds.credentials,
+            SECRET,
+            algorithms=["HS256"]
+        )
+
+    except jwt.PyJWTError:
+        raise HTTPException(
+            status_code=401,
+            detail="Session expired, please log in again"
+        )
+
+
+# =========================
+# REQUIRE HR ACCESS
+# =========================
+
+def require_hr(user: dict = Depends(current_user)) -> dict:
+    # User must change password first
+    if user.get("must_change_password"):
+        raise HTTPException(
+            status_code=403,
+            detail="Change your password first"
+        )
+
+    # SuperAdmin can access HR
+    if user.get("role") == "SuperAdmin":
+        return user
+
+    # HR department can access HR
+    if user.get("department") != DEPT:
+        raise HTTPException(
+            status_code=403,
+            detail="You don't have access to HR"
+        )
+
+    return user
+
+
+# =========================
+# REQUIRE HR ADMIN
+# =========================
+
+def require_admin(user: dict = Depends(require_hr)) -> dict:
+    if user.get("role") not in ("Admin", "SuperAdmin"):
+        raise HTTPException(
+            status_code=403,
+            detail="Admins only"
+        )
+
+    return user
+
+========== ..\hr\backend\main.py ==========
+
+import os
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from routers import employees, positions, attendance, leave, payroll, recruitment, applicants
+
+app = FastAPI(title="HRIS & Payroll API")
+
+# =========================
+# CORS
+# =========================
+
+origins = [
+    o.strip().rstrip("/")
+    for o in os.getenv(
+        "CORS_ORIGINS",
+        "http://localhost:3000,http://127.0.0.1:3000",
+    ).split(",")
+    if o.strip()
+]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_origin_regex=r"https://computer-erp-[a-z0-9-]+\.vercel\.app",
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# =========================
+# ROUTERS
+# =========================
+
+app.include_router(employees.router)
+app.include_router(positions.router)
+app.include_router(attendance.router)
+app.include_router(leave.router)
+app.include_router(payroll.router)
+app.include_router(recruitment.router)
+app.include_router(applicants.router)
+
+
+@app.get("/")
+def root():
+    return {
+        "message": "HR backend is running"
+    }
+
+========== .\backend\app\database.py ==========
+
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+from sqlalchemy import create_engine
+from sqlalchemy.orm import DeclarativeBase, sessionmaker
+
+backend_env = Path(__file__).resolve().parents[1] / ".env"
+load_dotenv(backend_env)
+
+DATABASE_URL = os.getenv("DATABASE_URL")
+if not DATABASE_URL:
+    raise RuntimeError(f"DATABASE_URL is missing from {backend_env}")
+
+# Use the synchronous psycopg driver.
+if DATABASE_URL.startswith("postgresql+asyncpg://"):
+    DATABASE_URL = DATABASE_URL.replace(
+        "postgresql+asyncpg://", "postgresql+psycopg://", 1
+    )
+elif DATABASE_URL.startswith("postgresql://"):
+    DATABASE_URL = DATABASE_URL.replace(
+        "postgresql://", "postgresql+psycopg://", 1
+    )
+elif DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace(
+        "postgres://", "postgresql+psycopg://", 1
+    )
+
+engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+SessionLocal = sessionmaker(
+    bind=engine,
+    autocommit=False,
+    autoflush=False,
+)
+
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+========== .\backend\app\models\user.py ==========
+
+
+from sqlalchemy import Boolean, Integer, String
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.database import Base
+
+
+class User(Base):
+    __tablename__ = "User"
+
+    user_id: Mapped[str] = mapped_column(
+        "UserID",
+        String,
+        primary_key=True,
+    )
+
+    username: Mapped[str] = mapped_column(
+        "Username",
+        String(255),
+        nullable=False,
+    )
+
+    email: Mapped[str] = mapped_column(
+        "email",
+        String(255),
+        nullable=False,
+    )
+
+    password: Mapped[str] = mapped_column(
+        "password",
+        String(255),
+        nullable=False,
+    )
+
+    role_id: Mapped[int] = mapped_column(
+        "RoleID",
+        Integer,
+        nullable=False,
+    )
+
+    dept_id: Mapped[str | None] = mapped_column(
+        "DeptID",
+        String,
+        nullable=True,
+    )
+
+    must_change_password: Mapped[bool] = mapped_column(
+        "must_change_password",
+        Boolean,
+        nullable=False,
+        default=True,
+    )
+
+
+========== .\backend\app\dependencies\integration_auth.py ==========
+
+
+import os
+import secrets
+
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+
+integration_bearer = HTTPBearer(auto_error=False)
+
+
+def require_inventory_integration(
+    credentials: HTTPAuthorizationCredentials | None = Depends(integration_bearer),
+):
+    expected_token = os.getenv("SALES_INTEGRATION_TOKEN")
+
+    if not expected_token:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Inventory integration authentication is not configured.",
+        )
+
+    if (
+        credentials is None
+        or not secrets.compare_digest(
+            credentials.credentials,
+            expected_token,
+        )
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing Inventory integration token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    return True
+
