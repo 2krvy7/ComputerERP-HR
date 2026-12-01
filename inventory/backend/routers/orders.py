@@ -651,15 +651,11 @@ def confirm_goods_received(
             requested_quantity = gr["RequestedQuantity"]
             actual_quantity = confirmation.quantity_received
             item_condition = confirmation.item_condition
-
             remarks = (
                 confirmation.remarks.strip()
                 if confirmation.remarks
                 else None
             )
-
-            # Damaged deliveries are recorded, but none of their quantity is sellable.
-            stock_quantity = 0 if item_condition == "Damaged" else actual_quantity
 
             # 2. Validate received quantity and inspection.
             if actual_quantity > requested_quantity:
@@ -715,10 +711,10 @@ def confirm_goods_received(
 
             stock_row = cur.fetchone()
 
-            # 5. Increase STOCK using only the sellable accepted quantity.
+            # 5. Increase STOCK using actual received quantity.
             updated_stock = None
 
-            if stock_quantity > 0:
+            if actual_quantity > 0:
 
                 if stock_row is None:
                     if confirmation.reorder_level is None:
@@ -754,7 +750,7 @@ def confirm_goods_received(
                 """, (
                     im_id,
                     wh_id,
-                    stock_quantity,
+                    actual_quantity,
                     stock_reorder_level
                 ))
 
@@ -789,7 +785,7 @@ def confirm_goods_received(
 
             # 7. Record the stock movement.
             # Quantity = ordered quantity.
-            # ActualQuantity = quantity accepted into sellable stock.
+            # ActualQuantity = actual quantity received.
             cur.execute("""
                 INSERT INTO "STOCK_LEDGER" (
                     "IM_ID",
@@ -818,7 +814,7 @@ def confirm_goods_received(
                 im_id,
                 wh_id,
                 requested_quantity,
-                stock_quantity,
+                actual_quantity,
                 reference_no,
                 user["sub"],
                 remarks
@@ -853,7 +849,6 @@ def confirm_goods_received(
                 "RequestStatus": completed_request["status"],
                 "OrderedQuantity": requested_quantity,
                 "QuantityReceived": actual_quantity,
-                "AcceptedQuantity": stock_quantity,
                 "ItemCondition": item_condition,
                 "Remarks": remarks,
                 "Stock": updated_stock,
@@ -2009,13 +2004,6 @@ def confirm_finished_goods(
             )
             item_condition = confirmation.item_condition
 
-            # Damaged finished goods are rejected and must not enter sellable stock.
-            if item_condition == "Damaged" and actual_quantity != 0:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Damaged finished goods must have an accepted quantity of 0."
-                )
-
             remarks = (
                 confirmation.remarks.strip()
                 if confirmation.remarks
@@ -2434,13 +2422,6 @@ def confirm_sales_return(
             actual_quantity = confirmation.accepted_quantity
 
             item_condition = confirmation.item_condition
-
-            # Damaged returns are fully rejected and must not enter sellable stock.
-            if item_condition == "Damaged" and actual_quantity != 0:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Damaged returns must have an accepted quantity of 0."
-                )
 
             remarks = (
                 confirmation.remarks.strip()
