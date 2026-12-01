@@ -77,6 +77,13 @@ def is_finished_good(item: ItemMaster) -> bool:
     )
 
 
+def is_active_item(item: ItemMaster) -> bool:
+    return str(item.status or "").strip().lower() in (
+        "active",
+        "true",
+    )
+
+
 def is_finished_goods_warehouse(name: str | None) -> bool:
     normalized = re.sub(
         r"[^a-z0-9]",
@@ -134,15 +141,6 @@ def get_order_reservation_status(
             })
 
     return len(shortages) == 0, shortages
-
-
-def get_requested_quantities(order: SalesOrder) -> dict[int, int]:
-    quantities = defaultdict(int)
-
-    for detail in order.details:
-        quantities[detail.IM_ID] += detail.quantity
-
-    return dict(quantities)
 
 
 def reserve_missing_stock(
@@ -289,11 +287,9 @@ def release_order_reservations(
 
     for detail in details:
         allocations = list(detail.stock_allocations or [])
-        updated_allocations = []
 
         for allocation in allocations:
             if allocation.get("released", False):
-                updated_allocations.append(allocation)
                 continue
 
             stock_id = int(allocation["stock_id"])
@@ -322,7 +318,7 @@ def release_order_reservations(
                 int(stock.quantity_reserved or 0) - quantity
             )
 
-        detail.stock_allocations = updated_allocations
+        detail.stock_allocations = []
 
 
 def create_delivery_for_order(
@@ -425,13 +421,13 @@ def create_invoice_and_receivable_for_order(
     db: Session,
     order: SalesOrder,
 ) -> SalesInvoice:
-    existing_invoice = db.scalar(
+    invoice = db.scalar(
         select(SalesInvoice)
         .where(SalesInvoice.order_id == order.order_id)
         .with_for_update()
     )
 
-    if existing_invoice is None:
+    if invoice is None:
         installment_months = int(
             order.installment_months or 1
         )
@@ -486,15 +482,14 @@ def create_invoice_and_receivable_for_order(
         )
 
         invoice_date = date.today()
-        due_date = add_months(
-            invoice_date,
-            installment_months,
-        )
 
-        existing_invoice = SalesInvoice(
+        invoice = SalesInvoice(
             order_id=order.order_id,
             invoice_date=invoice_date,
-            due_date=due_date,
+            due_date=add_months(
+                invoice_date,
+                installment_months,
+            ),
             installment_months=installment_months,
             interest_rate=interest_rate,
             interest_amount=interest_amount,
@@ -504,26 +499,23 @@ def create_invoice_and_receivable_for_order(
             total_due=total_due,
         )
 
-        db.add(existing_invoice)
+        db.add(invoice)
         db.flush()
 
-    existing_receivable = db.scalar(
+    receivable = db.scalar(
         select(AccountsReceivable)
         .where(
-            AccountsReceivable.invoice_id
-            == existing_invoice.invoice_id
+            AccountsReceivable.invoice_id == invoice.invoice_id
         )
         .with_for_update()
     )
 
-    if existing_receivable is None:
-        amount_due = Decimal(
-            str(existing_invoice.total_due)
-        )
+    if receivable is None:
+        amount_due = Decimal(str(invoice.total_due))
 
         db.add(
             AccountsReceivable(
-                invoice_id=existing_invoice.invoice_id,
+                invoice_id=invoice.invoice_id,
                 customer_id=order.customer_id,
                 amount_due=amount_due,
                 amount_paid=Decimal("0.00"),
@@ -534,7 +526,7 @@ def create_invoice_and_receivable_for_order(
 
         db.flush()
 
-    return existing_invoice
+    return invoice
 
 
 def load_order(
@@ -701,6 +693,15 @@ def get_order_items(
     search: str | None = Query(default=None, max_length=150),
     db: Session = Depends(get_db),
 ):
+    normalized_warehouse_name = func.regexp_replace(
+        func.lower(
+            func.coalesce(Warehouse.Warehouse_Name, "")
+        ),
+        "[^a-z0-9]",
+        "",
+        "g",
+    )
+
     stock_totals = (
         select(
             Stock.IM_ID.label("IM_ID"),
@@ -718,6 +719,11 @@ def get_order_items(
         .join(
             Warehouse,
             Warehouse.WH_ID == Stock.WH_ID,
+        )
+        .where(
+            normalized_warehouse_name.in_(
+                list(FINISHED_GOODS_WAREHOUSES)
+            )
         )
         .group_by(Stock.IM_ID)
         .subquery()
@@ -844,9 +850,7 @@ def update_selling_price(
             detail="Selling prices can only be updated for Finished Goods.",
         )
 
-    item_status = str(item.status or "").strip().lower()
-
-    if item_status not in ("active", "true"):
+    if not is_active_item(item):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Only active Finished Goods can have their selling prices updated.",
@@ -1035,8 +1039,14 @@ def create_order(
                 ),
             )
 
+        if not is_active_item(item):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"{item.Item_Name} is inactive and cannot be ordered.",
+            )
+
     order_details = []
-    order_total = Decimal("0")
+    order_total = Decimal("0.00")
 
     for detail in order_data.details:
         item = items_by_id[detail.IM_ID]
@@ -1050,7 +1060,7 @@ def create_order(
         unit_price = Decimal(str(item.Price))
         discount = Decimal(str(detail.discount))
 
-        if discount < 0 or discount > 100:
+        if not discount.is_finite() or discount < 0 or discount > 100:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Discount must be between 0 and 100.",
@@ -1058,7 +1068,11 @@ def create_order(
 
         gross_total = Decimal(detail.quantity) * unit_price
         discount_amount = gross_total * discount / Decimal("100")
-        line_total = gross_total - discount_amount
+        line_total = (gross_total - discount_amount).quantize(
+            Decimal("0.01"),
+            rounding=ROUND_HALF_UP,
+        )
+
         order_total += line_total
 
         order_details.append({
@@ -1068,6 +1082,11 @@ def create_order(
             "discount": discount,
             "line_total": line_total,
         })
+
+    order_total = order_total.quantize(
+        Decimal("0.01"),
+        rounding=ROUND_HALF_UP,
+    )
 
     tax_type = (
         quotation.tax_type
@@ -1087,19 +1106,27 @@ def create_order(
         else order_data.installment_months
     )
 
+    interest_rates = {
+        1: Decimal("0.00"),
+        3: Decimal("3.00"),
+        6: Decimal("5.00"),
+        12: Decimal("10.00"),
+    }
+
+    interest_rate = interest_rates.get(installment_months)
+
+    if interest_rate is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid installment period. Allowed periods are 1, 3, 6, or 12 months.",
+        )
+
     tax_amount = (
         order_total * tax_rate / Decimal("100")
     ).quantize(
         Decimal("0.01"),
         rounding=ROUND_HALF_UP,
     )
-
-    interest_rate = {
-        1: Decimal("0.00"),
-        3: Decimal("3.00"),
-        6: Decimal("5.00"),
-        12: Decimal("10.00"),
-    }[installment_months]
 
     interest_amount = (
         order_total * interest_rate / Decimal("100")
@@ -1108,7 +1135,12 @@ def create_order(
         rounding=ROUND_HALF_UP,
     )
 
-    quotation_total = order_total + tax_amount + interest_amount
+    quotation_total = (
+        order_total + tax_amount + interest_amount
+    ).quantize(
+        Decimal("0.01"),
+        rounding=ROUND_HALF_UP,
+    )
 
     try:
         if quotation is None:
@@ -1166,6 +1198,7 @@ def create_order(
         reserve_missing_stock(db, created_details)
 
         db.commit()
+
         return load_order(db, order.order_id)
 
     except IntegrityError:

@@ -20,6 +20,7 @@ class AccountsReceivable(Base):
         Integer,
         ForeignKey("sales_invoice.invoice_id"),
         nullable=False,
+        unique=True,
     )
 
     customer_id: Mapped[int] = mapped_column(
@@ -29,22 +30,23 @@ class AccountsReceivable(Base):
     )
 
     amount_due: Mapped[Decimal] = mapped_column(
-        Numeric,
+        Numeric(12, 2),
         nullable=False,
     )
 
     amount_paid: Mapped[Decimal] = mapped_column(
-        Numeric,
+        Numeric(12, 2),
         nullable=False,
-        default=Decimal("0"),
+        default=Decimal("0.00"),
     )
 
     balance: Mapped[Decimal] = mapped_column(
-        Numeric,
+        Numeric(12, 2),
         nullable=False,
     )
 
     status: Mapped[str | None] = mapped_column(
-        String,
+        String(30),
         nullable=True,
+        default="Unpaid",
     )
