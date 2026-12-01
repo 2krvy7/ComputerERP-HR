@@ -1332,6 +1332,7 @@ def get_production_updates(user: dict = Depends(require_inventory)):
 MAIN_WAREHOUSE_ID = 14
 
 
+
 def call_sales_api(
     method: str,
     endpoint: str,
@@ -1362,24 +1363,25 @@ def call_sales_api(
             timeout=30.0
         )
 
+        if response.is_error:
+            raise HTTPException(
+                status_code=response.status_code,
+                detail={
+                    "message": "Sales API request failed.",
+                    "sales_status_code": response.status_code,
+                    "sales_response": response.text[:2000],
+                }
+            )
+
         try:
             response_data = response.json()
         except ValueError:
             response_data = {}
 
-        if response.is_error:
-            error_detail = (
-                response_data.get("detail")
-                if isinstance(response_data, dict)
-                else None
-            )
-
-            raise HTTPException(
-                status_code=response.status_code,
-                detail=error_detail or "Sales API request failed."
-            )
-
         return response_data
+
+    except HTTPException:
+        raise
 
     except httpx.TimeoutException:
         raise HTTPException(
