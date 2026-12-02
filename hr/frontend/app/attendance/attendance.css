@@ -62,7 +62,7 @@ body {
 
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 15px;
   margin-bottom: 20px;
 }
@@ -70,16 +70,26 @@ body {
 .stat-card {
   background: white;
   border-radius: 16px;
-  padding: 20px;
-  min-height: 115px;
+  padding: 18px;
+  min-height: 112px;
   display: flex;
   align-items: center;
-  gap: 15px;
+  gap: 13px;
+  box-shadow: 0 2px 7px rgba(39, 82, 91, 0.04);
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.stat-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 5px 14px rgba(39, 82, 91, 0.08);
 }
 
 .stat-icon {
   width: 42px;
   height: 42px;
+  min-width: 42px;
   border-radius: 12px;
   display: flex;
   align-items: center;
@@ -112,12 +122,14 @@ body {
   color: #8ba1a6;
   font-size: 9px;
   margin-bottom: 6px;
+  white-space: nowrap;
 }
 
 .stat-card strong {
   display: block;
   color: #2d5e68;
   font-size: 23px;
+  line-height: 1;
 }
 
 /* =========================
@@ -128,6 +140,7 @@ body {
   background: white;
   border-radius: 16px;
   padding: 20px;
+  box-shadow: 0 2px 7px rgba(39, 82, 91, 0.04);
 }
 
 .record-header {
@@ -930,6 +943,12 @@ tbody tr:hover {
 /* =========================
    RESPONSIVE
 ========================= */
+
+@media (max-width: 1200px) {
+  .stats-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
 
 @media (max-width: 1000px) {
   .stats-grid {
