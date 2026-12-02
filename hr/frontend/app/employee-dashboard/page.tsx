@@ -72,11 +72,8 @@ export default function EmployeeDashboard() {
   /*
    * Fetch the logged-in employee.
    *
-   * This uses /employees/me instead of /employees/.
-   *
-   * /employees/ is HR-only.
-   * /employees/me allows a logged-in employee to
-   * retrieve only their own EmployeeRecords row.
+   * /employees/me returns only the employee record
+   * belonging to the logged-in user.
    */
   const fetchEmployee = async () => {
     try {
@@ -122,22 +119,23 @@ export default function EmployeeDashboard() {
     } finally {
       /*
        * Employee information is finished loading.
-       * The dashboard can now render even if the other
-       * API requests are still loading.
+       * The dashboard can now render.
        */
       setLoading(false);
     }
   };
 
   /*
-   * Fetch attendance separately.
+   * Fetch only the logged-in employee's attendance.
+   *
+   * IMPORTANT:
+   * /attendance/ is HR-only.
+   * /attendance/me is for the logged-in employee.
    */
-  const fetchAttendance = async (
-    employeeId: number
-  ) => {
+  const fetchAttendance = async () => {
     try {
       const response = await fetch(
-        `${API}/attendance/`
+        `${API}/attendance/me`
       );
 
       if (!response.ok) {
@@ -149,12 +147,12 @@ export default function EmployeeDashboard() {
       const attendanceData: Attendance[] =
         await response.json();
 
-      const myAttendance = attendanceData.filter(
-        (record: Attendance) =>
-          Number(record.employee_id) === employeeId
-      );
-
-      setAttendance(myAttendance);
+      /*
+       * No employee_id filtering is needed here because
+       * /attendance/me already returns only this employee's
+       * attendance records.
+       */
+      setAttendance(attendanceData);
     } catch (error) {
       console.error(
         "Error loading attendance:",
@@ -167,14 +165,16 @@ export default function EmployeeDashboard() {
   };
 
   /*
-   * Fetch leave records separately.
+   * Fetch only the logged-in employee's leave records.
+   *
+   * IMPORTANT:
+   * /leave/ is HR-only.
+   * /leave/me is for the logged-in employee.
    */
-  const fetchLeave = async (
-    employeeId: number
-  ) => {
+  const fetchLeave = async () => {
     try {
       const response = await fetch(
-        `${API}/leave/`
+        `${API}/leave/me`
       );
 
       if (!response.ok) {
@@ -186,12 +186,12 @@ export default function EmployeeDashboard() {
       const leaveData: LeaveRecord[] =
         await response.json();
 
-      const myLeave = leaveData.filter(
-        (record: LeaveRecord) =>
-          Number(record.employee_id) === employeeId
-      );
-
-      setLeaveRecords(myLeave);
+      /*
+       * No employee_id filtering is needed because
+       * /leave/me already returns only this employee's
+       * leave records.
+       */
+      setLeaveRecords(leaveData);
     } catch (error) {
       console.error(
         "Error loading leave records:",
@@ -204,14 +204,16 @@ export default function EmployeeDashboard() {
   };
 
   /*
-   * Fetch payroll separately.
+   * Fetch only the logged-in employee's payroll.
+   *
+   * IMPORTANT:
+   * /payroll/ is HR-only.
+   * /payroll/me is for the logged-in employee.
    */
-  const fetchPayroll = async (
-    employeeId: number
-  ) => {
+  const fetchPayroll = async () => {
     try {
       const response = await fetch(
-        `${API}/payroll/`
+        `${API}/payroll/me`
       );
 
       if (!response.ok) {
@@ -223,12 +225,12 @@ export default function EmployeeDashboard() {
       const payrollData: Payroll[] =
         await response.json();
 
-      const myPayroll = payrollData.filter(
-        (record: Payroll) =>
-          Number(record.employee_id) === employeeId
-      );
-
-      setPayroll(myPayroll);
+      /*
+       * No employee_id filtering is needed because
+       * /payroll/me already returns only this employee's
+       * payroll records.
+       */
+      setPayroll(payrollData);
     } catch (error) {
       console.error(
         "Error loading payroll:",
@@ -255,26 +257,20 @@ export default function EmployeeDashboard() {
 
     const loadDashboard = async () => {
       try {
-        const currentEmployee =
-          await fetchEmployee();
+        await fetchEmployee();
 
         if (!isMounted) {
           return;
         }
 
-        const employeeId = Number(
-          currentEmployee.employee_id
-        );
-
         /*
-         * These requests are independent, so they can
-         * load at the same time without blocking the
-         * employee dashboard.
+         * These requests are independent and use
+         * employee-specific /me endpoints.
          */
         await Promise.all([
-          fetchAttendance(employeeId),
-          fetchLeave(employeeId),
-          fetchPayroll(employeeId),
+          fetchAttendance(),
+          fetchLeave(),
+          fetchPayroll(),
         ]);
       } catch (error) {
         console.error(
