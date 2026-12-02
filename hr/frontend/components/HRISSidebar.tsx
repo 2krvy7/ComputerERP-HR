@@ -182,7 +182,8 @@ export default function HRISSidebar({
       <div style={{ flexGrow: 1 }} />
 
       {/* User Card */}
-      <div
+      <Link
+        href="/employee-dashboard"
         onMouseEnter={() => setHoverUser(true)}
         onMouseLeave={() => setHoverUser(false)}
         style={{
@@ -195,6 +196,9 @@ export default function HRISSidebar({
           padding: "0 1.64vw",
           filter: hoverUser ? "brightness(1.08)" : "none",
           transition: "filter 0.15s",
+          textDecoration: "none",
+          color: "white",
+          cursor: "pointer",
         }}
       >
         <CircleUser
@@ -243,7 +247,7 @@ export default function HRISSidebar({
             {displayRole}
           </span>
         </div>
-      </div>
+      </Link>
 
       {/* Logout */}
       <button
