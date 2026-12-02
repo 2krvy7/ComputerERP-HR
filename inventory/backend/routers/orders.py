@@ -1,4 +1,3 @@
-
 import os
 import httpx
 
@@ -9,19 +8,20 @@ from database import get_db_connection
 from psycopg.rows import dict_row
 from auth import require_inventory, require_admin
 
-router = APIRouter(
-    prefix="/orders",
-    tags=["Orders"]
-)
+router = APIRouter(prefix="/orders", tags=["Orders"])
+
 
 # ==========================================
 # REQUEST MODELS
 # ==========================================
+
 class GoodsReceivedConfirmation(BaseModel):
     quantity_received: int = Field(..., ge=0)
+    accepted_quantity: Optional[int] = Field(default=None, ge=0)
     item_condition: Literal["Good", "Partial", "Damaged"]
     remarks: Optional[str] = None
     reorder_level: Optional[int] = Field(default=None, ge=0)
+
 
 class StockReorderLevelUpdate(BaseModel):
     reorder_level: int = Field(..., ge=0)
@@ -31,11 +31,13 @@ class RestockRequestCreate(BaseModel):
     stock_id: int = Field(..., gt=0)
     quantity: int = Field(..., gt=0)
 
+
 class GoodsReceivedCreate(BaseModel):
     po_id: int = Field(..., gt=0)
     quantity_received: int = Field(..., ge=0)
     item_condition: str
     remarks: Optional[str] = None
+
 
 class SalesReturnInspection(BaseModel):
     accepted_quantity: int = Field(..., ge=0)
@@ -51,9 +53,7 @@ class SalesReturnInspection(BaseModel):
 # ==========================================
 
 @router.get("/upcoming-requests")
-def get_upcoming_requests(
-    user: dict = Depends(require_inventory)
-):
+def get_upcoming_requests(user: dict = Depends(require_inventory)):
     conn = None
 
     try:
@@ -88,10 +88,8 @@ def get_upcoming_requests(
                     END AS "RequestStatus"
 
                 FROM "STOCK" s
-
                 JOIN "ITEM_MASTER" im
                     ON s."IM_ID" = im."IM_ID"
-
                 JOIN "WAREHOUSE" w
                     ON s."WH_ID" = w."WH_ID"
 
@@ -125,14 +123,12 @@ def get_upcoming_requests(
             return cur.fetchall()
 
     except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=500, detail=str(e))
 
     finally:
         if conn is not None:
             conn.close()
+
 
 # ==========================================
 # CREATE RESTOCK REQUEST
@@ -150,7 +146,6 @@ def create_restock_request(
         conn = get_db_connection()
 
         with conn.cursor(row_factory=dict_row) as cur:
-
             cur.execute("""
                 SELECT
                     s."STOCK_ID",
@@ -180,7 +175,6 @@ def create_restock_request(
                     detail="Inactive items cannot be requested."
                 )
 
-            # Check if an active request already exists
             cur.execute("""
                 SELECT
                     rr."RR_ID",
@@ -193,10 +187,7 @@ def create_restock_request(
                       OR rr."status" IS NULL
                   )
                 LIMIT 1
-            """, (
-                stock["IM_ID"],
-                stock["WH_ID"]
-            ))
+            """, (stock["IM_ID"], stock["WH_ID"]))
 
             existing_request = cur.fetchone()
 
@@ -209,7 +200,6 @@ def create_restock_request(
                     )
                 )
 
-            # Automatically approve the request
             cur.execute("""
                 INSERT INTO "RestockRequest" (
                     "IM_ID",
@@ -240,14 +230,14 @@ def create_restock_request(
                 stock["WH_ID"],
                 request.quantity
             ))
-            print("RESTOCK REQUEST RECEIVED:")  
+
             result = cur.fetchone()
 
         conn.commit()
 
         return {
             "message": "Restock request created successfully.",
-            "request": result   
+            "request": result
         }
 
     except HTTPException:
@@ -258,15 +248,12 @@ def create_restock_request(
     except Exception as e:
         if conn is not None:
             conn.rollback()
-
-        raise HTTPException(
-            status_code=500,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=500, detail=str(e))
 
     finally:
         if conn is not None:
             conn.close()
+
 
 # ==========================================
 # UPDATE REORDER LEVEL
@@ -295,10 +282,7 @@ def update_stock_reorder_level(
                     "WH_ID",
                     "quantity_on_hand",
                     "reorder_level"
-            """, (
-                update.reorder_level,
-                stock_id
-            ))
+            """, (update.reorder_level, stock_id))
 
             result = cur.fetchone()
 
@@ -323,15 +307,12 @@ def update_stock_reorder_level(
     except Exception as e:
         if conn is not None:
             conn.rollback()
-
-        raise HTTPException(
-            status_code=500,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=500, detail=str(e))
 
     finally:
         if conn is not None:
             conn.close()
+
 
 # ==========================================
 # INCOMING REQUESTS
@@ -339,9 +320,7 @@ def update_stock_reorder_level(
 # ==========================================
 
 @router.get("/incoming-requests")
-def get_incoming_requests(
-    user: dict = Depends(require_inventory)
-):
+def get_incoming_requests(user: dict = Depends(require_inventory)):
     conn = None
 
     try:
@@ -368,32 +347,22 @@ def get_incoming_requests(
                 JOIN "WAREHOUSE" w
                     ON rr."WH_ID" = w."WH_ID"
                 WHERE rr."status" = 'Approved'
-                AND im."ItemType" = 'Raw'
+                  AND im."ItemType" = 'Raw'
                 ORDER BY rr."issued" DESC
             """)
 
             rows = cur.fetchall()
             columns = [desc[0] for desc in cur.description]
 
-            return [
-                dict(zip(columns, row))
-                for row in rows
-            ]
+            return [dict(zip(columns, row)) for row in rows]
 
     except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=500, detail=str(e))
 
     finally:
         if conn is not None:
             conn.close()
 
-# ==========================================
-# APPROVE RESTOCK REQUEST
-# ADMIN ONLY
-# ==========================================
 
 # ==========================================
 # PURCHASE REQUESTS
@@ -401,9 +370,7 @@ def get_incoming_requests(
 # ==========================================
 
 @router.get("/purchase-requests")
-def get_purchase_requests(
-    user: dict = Depends(require_inventory)
-):
+def get_purchase_requests(user: dict = Depends(require_inventory)):
     conn = None
 
     try:
@@ -436,16 +403,10 @@ def get_purchase_requests(
             rows = cur.fetchall()
             columns = [desc[0] for desc in cur.description]
 
-            return [
-                dict(zip(columns, row))
-                for row in rows
-            ]
+            return [dict(zip(columns, row)) for row in rows]
 
     except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=500, detail=str(e))
 
     finally:
         if conn is not None:
@@ -458,9 +419,7 @@ def get_purchase_requests(
 # ==========================================
 
 @router.get("/purchase-orders")
-def get_purchase_orders(
-    user: dict = Depends(require_inventory)
-):
+def get_purchase_orders(user: dict = Depends(require_inventory)):
     conn = None
 
     try:
@@ -489,16 +448,10 @@ def get_purchase_orders(
             rows = cur.fetchall()
             columns = [desc[0] for desc in cur.description]
 
-            return [
-                dict(zip(columns, row))
-                for row in rows
-            ]
+            return [dict(zip(columns, row)) for row in rows]
 
     except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=500, detail=str(e))
 
     finally:
         if conn is not None:
@@ -511,18 +464,13 @@ def get_purchase_orders(
 # ==========================================
 
 @router.get("/goods-received")
-def get_goods_received(
-    user: dict = Depends(require_inventory)
-):
+def get_goods_received(user: dict = Depends(require_inventory)):
     conn = None
 
     try:
         conn = get_db_connection()
 
         with conn.cursor(row_factory=dict_row) as cur:
-
-            # 1. Automatically create pending Goods Received
-            # records for Purchase Orders that do not have one.
             cur.execute("""
                 INSERT INTO public."GoodsReceived" ("PO_ID")
                 SELECT po."PO_ID"
@@ -533,7 +481,6 @@ def get_goods_received(
                 ON CONFLICT ("PO_ID") DO NOTHING
             """)
 
-            # 2. Retrieve all Goods Received records.
             cur.execute("""
                 SELECT
                     gr."GR_ID",
@@ -576,33 +523,32 @@ def get_goods_received(
                 JOIN public."Supplier" s
                     ON rq."SupplierID" = s."SupplierID"
 
-                ORDER BY 
-                    po."OrderDate" DESC, gr."GR_ID" DESC         
-               """)
+                ORDER BY po."OrderDate" DESC, gr."GR_ID" DESC
+            """)
 
             rows = cur.fetchall()
 
-        # 3. Save the automatically created pending records.
         conn.commit()
-
         return rows
 
     except Exception as e:
         if conn is not None:
             conn.rollback()
-
-        raise HTTPException(
-            status_code=500,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=500, detail=str(e))
 
     finally:
         if conn is not None:
             conn.close()
 
+
 # ==========================================
 # CONFIRM GOODS RECEIVED
 # ADMIN + STAFF
+#
+# quantity_received = physical quantity received
+# accepted_quantity = usable quantity accepted
+# rejected_quantity = physical - accepted
+# Only accepted quantity is added to STOCK.
 # ==========================================
 
 @router.put("/goods-received/{gr_id}/confirm-count")
@@ -617,8 +563,6 @@ def confirm_goods_received(
         conn = get_db_connection()
 
         with conn.cursor(row_factory=dict_row) as cur:
-
-            # 1. Get and lock the Goods Received record.
             cur.execute("""
                 SELECT
                     gr."GR_ID",
@@ -649,25 +593,61 @@ def confirm_goods_received(
                 )
 
             requested_quantity = gr["RequestedQuantity"]
-            actual_quantity = confirmation.quantity_received
+            physical_quantity = confirmation.quantity_received
             item_condition = confirmation.item_condition
+
             remarks = (
                 confirmation.remarks.strip()
                 if confirmation.remarks
                 else None
             )
 
-            # 2. Validate received quantity and inspection.
-            if actual_quantity > requested_quantity:
+            # If accepted_quantity is not supplied:
+            # Good/Partial = all physical items accepted.
+            # Damaged = zero items accepted.
+            if confirmation.accepted_quantity is None:
+                accepted_quantity = (
+                    0 if item_condition == "Damaged"
+                    else physical_quantity
+                )
+            else:
+                accepted_quantity = confirmation.accepted_quantity
+
+            rejected_quantity = physical_quantity - accepted_quantity
+
+            # Validate physical quantity.
+            if physical_quantity > requested_quantity:
                 raise HTTPException(
                     status_code=400,
                     detail="Received quantity cannot exceed ordered quantity."
                 )
 
-            if actual_quantity < requested_quantity and not remarks:
+            # Accepted quantity cannot exceed physical quantity.
+            if accepted_quantity > physical_quantity:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        "Accepted quantity cannot exceed "
+                        "the physical quantity received."
+                    )
+                )
+
+            if item_condition == "Damaged" and accepted_quantity != 0:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Damaged items must have an accepted quantity of 0."
+                )
+
+            if physical_quantity < requested_quantity and not remarks:
                 raise HTTPException(
                     status_code=400,
                     detail="Please provide a reason for the shortage."
+                )
+
+            if accepted_quantity < physical_quantity and not remarks:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Please provide a reason for the rejected quantity."
                 )
 
             if item_condition in ["Partial", "Damaged"] and not remarks:
@@ -680,9 +660,9 @@ def confirm_goods_received(
             im_id = gr["IM_ID"]
             wh_id = gr["WH_ID"]
 
-            # 3. Prevent duplicate stock confirmation.
             reference_no = f"GR-{gr_id}"
 
+            # Prevent duplicate stock confirmation.
             cur.execute("""
                 SELECT "LogID"
                 FROM "STOCK_LEDGER"
@@ -694,10 +674,13 @@ def confirm_goods_received(
             if cur.fetchone() is not None:
                 raise HTTPException(
                     status_code=409,
-                    detail="This Goods Received record has already been confirmed."
+                    detail=(
+                        "This Goods Received record "
+                        "has already been confirmed."
+                    )
                 )
 
-            # 4. Find and lock existing stock.
+            # Lock existing stock.
             cur.execute("""
                 SELECT
                     "STOCK_ID",
@@ -710,21 +693,21 @@ def confirm_goods_received(
             """, (im_id, wh_id))
 
             stock_row = cur.fetchone()
-
-            # 5. Increase STOCK using actual received quantity.
             updated_stock = None
 
-            if actual_quantity > 0:
-
+            # Only accepted items increase stock.
+            if accepted_quantity > 0:
                 if stock_row is None:
                     if confirmation.reorder_level is None:
                         raise HTTPException(
                             status_code=400,
-                            detail="Reorder level is required because this item has no existing stock record."
+                            detail=(
+                                "Reorder level is required because "
+                                "this item has no existing stock record."
+                            )
                         )
 
                     stock_reorder_level = confirmation.reorder_level
-
                 else:
                     stock_reorder_level = stock_row["reorder_level"]
 
@@ -750,12 +733,11 @@ def confirm_goods_received(
                 """, (
                     im_id,
                     wh_id,
-                    actual_quantity,
+                    accepted_quantity,
                     stock_reorder_level
                 ))
 
                 updated_stock = cur.fetchone()
-
                 actual_stock_balance = updated_stock["quantity_on_hand"]
 
             else:
@@ -765,7 +747,7 @@ def confirm_goods_received(
                     else 0
                 )
 
-            # 6. Save Goods Received inspection details.
+            # Save physical received quantity in GoodsReceived.
             cur.execute("""
                 UPDATE "GoodsReceived"
                 SET
@@ -776,16 +758,26 @@ def confirm_goods_received(
                     "ReceivedBy" = %s
                 WHERE "GR_ID" = %s
             """, (
-                actual_quantity,
+                physical_quantity,
                 item_condition,
                 remarks,
                 user["sub"],
                 gr_id
             ))
 
-            # 7. Record the stock movement.
+            # Record the movement.
             # Quantity = ordered quantity.
-            # ActualQuantity = actual quantity received.
+            # ActualQuantity = accepted quantity.
+            ledger_remarks = (
+                f"Condition: {item_condition} | "
+                f"Physical received: {physical_quantity} | "
+                f"Accepted: {accepted_quantity} | "
+                f"Rejected: {rejected_quantity}"
+            )
+
+            if remarks:
+                ledger_remarks += f" | Remarks: {remarks}"
+
             cur.execute("""
                 INSERT INTO "STOCK_LEDGER" (
                     "IM_ID",
@@ -814,16 +806,17 @@ def confirm_goods_received(
                 im_id,
                 wh_id,
                 requested_quantity,
-                actual_quantity,
+                accepted_quantity,
                 reference_no,
                 user["sub"],
-                remarks
+                ledger_remarks
             ))
 
             ledger_result = cur.fetchone()
 
-            # 8. Update Restock Request status.
-            if actual_quantity > 0:
+            # Physical delivery means the restock request is completed,
+            # even if all physically received items are damaged.
+            if physical_quantity > 0:
                 cur.execute("""
                     UPDATE "RestockRequest"
                     SET "status" = 'Completed'
@@ -839,22 +832,27 @@ def confirm_goods_received(
 
             completed_request = cur.fetchone()
 
-            conn.commit()
+        conn.commit()
 
-            return {
-                "message": "Goods Received inspection and stock confirmation completed successfully.",
-                "GR_ID": gr_id,
-                "PO_ID": gr["PO_ID"],
-                "RR_ID": completed_request["RR_ID"],
-                "RequestStatus": completed_request["status"],
-                "OrderedQuantity": requested_quantity,
-                "QuantityReceived": actual_quantity,
-                "ItemCondition": item_condition,
-                "Remarks": remarks,
-                "Stock": updated_stock,
-                "ActualStockBalance": actual_stock_balance,
-                "LogID": ledger_result["LogID"]
-            }
+        return {
+            "message": (
+                "Goods Received inspection and stock confirmation "
+                "completed successfully."
+            ),
+            "GR_ID": gr_id,
+            "PO_ID": gr["PO_ID"],
+            "RR_ID": completed_request["RR_ID"],
+            "RequestStatus": completed_request["status"],
+            "OrderedQuantity": requested_quantity,
+            "QuantityReceived": physical_quantity,
+            "AcceptedQuantity": accepted_quantity,
+            "RejectedQuantity": rejected_quantity,
+            "ItemCondition": item_condition,
+            "Remarks": remarks,
+            "Stock": updated_stock,
+            "ActualStockBalance": actual_stock_balance,
+            "LogID": ledger_result["LogID"]
+        }
 
     except HTTPException:
         if conn is not None:
@@ -864,15 +862,16 @@ def confirm_goods_received(
     except Exception as e:
         if conn is not None:
             conn.rollback()
-
-        raise HTTPException(
-            status_code=500,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=500, detail=str(e))
 
     finally:
         if conn is not None:
             conn.close()
+
+
+# ==========================================
+# MATERIAL REQUEST AVAILABILITY
+# ==========================================
 
 @router.get("/material-requests")
 def get_material_request_availability(
@@ -885,32 +884,23 @@ def get_material_request_availability(
             mr."DateRequested",
             mr."RequiredDate",
             mr."Status",
-
             mrd."IM_ID",
             i."SKU",
             i."Item_Name",
             mrd."QuantityRequested",
-
             w."WH_ID",
             w."Warehouse_Name",
             COALESCE(s.quantity_on_hand, 0) AS quantity_on_hand
-
         FROM public."MaterialRequest" AS mr
-
         INNER JOIN public."MaterialRequestDetail" AS mrd
             ON mr."MR_ID" = mrd."MR_ID"
-
         INNER JOIN public."ITEM_MASTER" AS i
             ON mrd."IM_ID" = i."IM_ID"
-
         CROSS JOIN public."WAREHOUSE" AS w
-
         LEFT JOIN public."STOCK" AS s
             ON s."IM_ID" = mrd."IM_ID"
             AND s."WH_ID" = w."WH_ID"
-
         WHERE mr."Status" = 'Pending'
-
         ORDER BY mr."MR_ID", mrd."IM_ID", w."WH_ID"
     '''
 
@@ -947,11 +937,9 @@ def get_material_request_availability(
             }
 
         material = requests[mr_id]["materials"][im_id]
-
         available = int(row["quantity_on_hand"] or 0)
 
         material["total_available"] += available
-
         material["warehouses"].append({
             "WH_ID": row["WH_ID"],
             "Warehouse_Name": row["Warehouse_Name"],
@@ -980,11 +968,9 @@ def get_material_request_availability(
                 status = "Transfer Required"
 
             material["missing_quantity"] = max(0, requested - total)
-
             material["transfer_quantity"] = max(
                 0, requested - best_warehouse_stock
             )
-
             material["availability_status"] = status
 
             materials.append(material)
@@ -1011,12 +997,8 @@ def release_material_request(
         conn = get_db_connection()
 
         with conn.cursor(row_factory=dict_row) as cur:
-
-            # 1. Lock and retrieve the Material Request.
             cur.execute("""
-                SELECT
-                    "MR_ID",
-                    "Status"
+                SELECT "MR_ID", "Status"
                 FROM "MaterialRequest"
                 WHERE "MR_ID" = %s
                 FOR UPDATE
@@ -1036,11 +1018,8 @@ def release_material_request(
                     detail="Only Pending Material Requests can be released."
                 )
 
-            # 2. Find the Main Warehouse.
             cur.execute("""
-                SELECT
-                    "WH_ID",
-                    "Warehouse_Name"
+                SELECT "WH_ID", "Warehouse_Name"
                 FROM "WAREHOUSE"
                 WHERE "WH_ID" = 14
                 FOR UPDATE
@@ -1056,9 +1035,6 @@ def release_material_request(
 
             main_wh_id = warehouse["WH_ID"]
 
-
-            # 3. Retrieve requested materials.
-            # Group by IM_ID in case an item appears more than once.
             cur.execute("""
                 SELECT
                     mrd."IM_ID",
@@ -1084,10 +1060,8 @@ def release_material_request(
                     detail="This Material Request has no materials."
                 )
 
-            # 4. Lock and validate stock for ALL materials.
-            # No stock will be deducted unless every item is available.
+            # Validate all requested materials before deducting anything.
             for material in materials:
-
                 cur.execute("""
                     SELECT
                         "STOCK_ID",
@@ -1096,10 +1070,7 @@ def release_material_request(
                     WHERE "IM_ID" = %s
                       AND "WH_ID" = %s
                     FOR UPDATE
-                """, (
-                    material["IM_ID"],
-                    main_wh_id
-                ))
+                """, (material["IM_ID"], main_wh_id))
 
                 stock = cur.fetchone()
 
@@ -1121,12 +1092,10 @@ def release_material_request(
                         )
                     )
 
-            # 5. Deduct stock and record STOCK_OUT.
             reference_no = f"MR-{mr_id}"
             released_by = user["sub"]
 
             for material in materials:
-
                 im_id = material["IM_ID"]
                 quantity = material["QuantityRequested"]
 
@@ -1136,18 +1105,9 @@ def release_material_request(
                         "quantity_on_hand" - %s
                     WHERE "IM_ID" = %s
                       AND "WH_ID" = %s
-                    RETURNING
-                        "STOCK_ID",
-                        "quantity_on_hand"
-                """, (
-                    quantity,
-                    im_id,
-                    main_wh_id
-                ))
+                    RETURNING "STOCK_ID", "quantity_on_hand"
+                """, (quantity, im_id, main_wh_id))
 
-                updated_stock = cur.fetchone()
-
-                # Record the stock movement.
                 cur.execute("""
                     INSERT INTO "STOCK_LEDGER" (
                         "IM_ID",
@@ -1182,7 +1142,6 @@ def release_material_request(
                     f"Materials released for Material Request MR-{mr_id}."
                 ))
 
-            # 6. Update Material Request status.
             cur.execute("""
                 UPDATE "MaterialRequest"
                 SET
@@ -1195,14 +1154,10 @@ def release_material_request(
                     "Status",
                     "ReleasedBy",
                     "ReleasedAt"
-            """, (
-                released_by,
-                mr_id
-            ))
+            """, (released_by, mr_id))
 
             updated_request = cur.fetchone()
 
-        # 7. Save all changes together.
         conn.commit()
 
         return {
@@ -1220,11 +1175,7 @@ def release_material_request(
     except Exception as e:
         if conn is not None:
             conn.rollback()
-
-        raise HTTPException(
-            status_code=500,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=500, detail=str(e))
 
     finally:
         if conn is not None:
@@ -1237,9 +1188,7 @@ def release_material_request(
 # ==========================================
 
 @router.get("/material-releases")
-def get_material_releases(
-    user: dict = Depends(require_inventory)
-):
+def get_material_releases(user: dict = Depends(require_inventory)):
     conn = None
 
     try:
@@ -1257,36 +1206,27 @@ def get_material_releases(
                     mr."ReleasedAt",
                     mr."ReceivedBy",
                     mr."ReceivedAt",
-
                     mrd."IM_ID",
                     im."SKU",
                     im."Item_Name",
                     mrd."QuantityRequested",
-
                     sl."WH_ID",
                     w."Warehouse_Name",
                     sl."Quantity" AS "ReleasedQuantity",
                     sl."ActualQuantity",
                     sl."LogDate"
-
                 FROM "MaterialRequest" mr
-
                 JOIN "MaterialRequestDetail" mrd
                     ON mr."MR_ID" = mrd."MR_ID"
-
                 JOIN "ITEM_MASTER" im
                     ON mrd."IM_ID" = im."IM_ID"
-
                 LEFT JOIN "STOCK_LEDGER" sl
                     ON sl."IM_ID" = mrd."IM_ID"
                     AND sl."ReferenceNo" = 'MR-' || mr."MR_ID"::text
                     AND sl."TransactionType" = 'STOCK_OUT'
-
                 LEFT JOIN "WAREHOUSE" w
                     ON sl."WH_ID" = w."WH_ID"
-
                 WHERE mr."Status" IN ('Released', 'Received')
-
                 ORDER BY
                     mr."ReleasedAt" DESC,
                     mr."MR_ID" DESC,
@@ -1329,19 +1269,19 @@ def get_material_releases(
         return list(requests.values())
 
     except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=500, detail=str(e))
 
     finally:
         if conn is not None:
             conn.close()
 
+
+# ==========================================
+# PRODUCTION UPDATES
+# ==========================================
+
 @router.get("/production-updates")
-def get_production_updates(
-    user: dict = Depends(require_inventory)
-):
+def get_production_updates(user: dict = Depends(require_inventory)):
     conn = None
 
     try:
@@ -1363,32 +1303,25 @@ def get_production_updates(
                     p."Deadline",
                     p."CompletionDate",
                     p.status
-
                 FROM "PRODUCTION" p
-
                 LEFT JOIN "PRODUCT_MASTER" pm
                     ON pm."PM_ID" = p."PM_ID"
-
                 LEFT JOIN "ITEM_MASTER" im
                     ON im."IM_ID" = pm."IM_ID"
-
                 LEFT JOIN "WAREHOUSE" w
                     ON w."WH_ID" = p."WH_ID"
-
                 ORDER BY p."Production_ID" DESC
             """)
 
             return cur.fetchall()
 
     except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=500, detail=str(e))
 
     finally:
         if conn is not None:
             conn.close()
+
 
 # ==========================================
 # SALES ORDERS
@@ -1398,10 +1331,6 @@ def get_production_updates(
 
 MAIN_WAREHOUSE_ID = 14
 
-
-# ==========================================
-# SALES API CONFIGURATION
-# ==========================================
 
 def call_sales_api(
     method: str,
@@ -1455,7 +1384,10 @@ def call_sales_api(
     except httpx.TimeoutException:
         raise HTTPException(
             status_code=504,
-            detail="Sales API request timed out. Please check the order status before retrying."
+            detail=(
+                "Sales API request timed out. "
+                "Please check the order status before retrying."
+            )
         )
 
     except httpx.RequestError:
@@ -1477,24 +1409,18 @@ def get_sales_order_items(cur, order_id):
             im."SKU",
             im."ItemType",
             SUM(sod.quantity) AS "QuantityRequested",
-
             GREATEST(
                 COALESCE(s.quantity_on_hand, 0)
                 - COALESCE(s.quantity_reserved, 0),
                 0
             ) AS "AvailableStock"
-
         FROM sales_order_detail sod
-
         JOIN "ITEM_MASTER" im
             ON sod."IM_ID" = im."IM_ID"
-
         LEFT JOIN "STOCK" s
             ON s."IM_ID" = sod."IM_ID"
             AND s."WH_ID" = %s
-
         WHERE sod.order_id = %s
-
         GROUP BY
             sod."IM_ID",
             im."Item_Name",
@@ -1502,7 +1428,6 @@ def get_sales_order_items(cur, order_id):
             im."ItemType",
             s.quantity_on_hand,
             s.quantity_reserved
-
         ORDER BY sod."IM_ID"
     """, (MAIN_WAREHOUSE_ID, order_id))
 
@@ -1535,9 +1460,7 @@ def get_delivery_by_order(cur, order_id):
 # ==========================================
 
 @router.get("/sales-orders")
-def get_sales_orders(
-    user: dict = Depends(require_inventory)
-):
+def get_sales_orders(user: dict = Depends(require_inventory)):
     conn = None
 
     try:
@@ -1553,26 +1476,18 @@ def get_sales_orders(
                     c.customer_id,
                     c.name AS "CustomerName",
                     c.contact AS "CustomerContact"
-
                 FROM sales_order so
-
                 JOIN customers c
                     ON so.customer_id = c.customer_id
-
-                ORDER BY
-                    so.order_date DESC,
-                    so.order_id DESC
+                ORDER BY so.order_date DESC, so.order_id DESC
             """)
 
             orders = cur.fetchall()
-
             result = []
 
             for order in orders:
                 order_id = order["order_id"]
-
                 items = get_sales_order_items(cur, order_id)
-
                 delivery = get_delivery_by_order(cur, order_id)
 
                 all_finished = (
@@ -1592,25 +1507,18 @@ def get_sales_orders(
                 )
 
                 order["items"] = items
-
                 order["warehouse"] = "Warehouse A"
                 order["WH_ID"] = MAIN_WAREHOUSE_ID
-
                 order["all_available"] = all_available
 
                 order["delivery_id"] = (
-                    delivery["delivery_id"]
-                    if delivery else None
+                    delivery["delivery_id"] if delivery else None
                 )
-
                 order["delivery_status"] = (
-                    delivery["status"]
-                    if delivery else None
+                    delivery["status"] if delivery else None
                 )
-
                 order["delivery_WH_ID"] = (
-                    delivery["WH_ID"]
-                    if delivery else None
+                    delivery["WH_ID"] if delivery else None
                 )
 
                 result.append(order)
@@ -1620,11 +1528,7 @@ def get_sales_orders(
     except Exception as e:
         if isinstance(e, HTTPException):
             raise
-
-        raise HTTPException(
-            status_code=500,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=500, detail=str(e))
 
     finally:
         if conn is not None:
@@ -1634,7 +1538,6 @@ def get_sales_orders(
 # ==========================================
 # ACCEPT SALES ORDER
 # PENDING -> SALES API
-# SALES DECIDES PREPARING OR WAITING FOR STOCK
 # ==========================================
 
 @router.post("/sales-orders/{order_id}/accept")
@@ -1668,8 +1571,6 @@ def accept_sales_order(
                     detail="Only Pending Sales Orders can be accepted."
                 )
 
-        # Inventory does not update the Sales Order directly.
-        # Sales handles reservation and order status.
         sales_result = call_sales_api(
             method="PATCH",
             endpoint=f"/api/orders/{order_id}/inventory-status",
@@ -1686,10 +1587,7 @@ def accept_sales_order(
         raise
 
     except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=500, detail=str(e))
 
     finally:
         if conn is not None:
@@ -1735,8 +1633,6 @@ def prepare_sales_order(
                     )
                 )
 
-        # Sales checks and reserves stock.
-        # Sales creates the Delivery when reservation is complete.
         sales_result = call_sales_api(
             method="PATCH",
             endpoint=f"/api/orders/{order_id}/inventory-status",
@@ -1753,10 +1649,7 @@ def prepare_sales_order(
         raise
 
     except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=500, detail=str(e))
 
     finally:
         if conn is not None:
@@ -1766,7 +1659,6 @@ def prepare_sales_order(
 # ==========================================
 # RELEASE FINISHED GOODS TO SALES
 # PREPARING -> SALES DELIVERY RELEASE API
-# SALES HANDLES STOCK DEDUCTION AND LEDGER
 # ==========================================
 
 @router.post("/sales-orders/{order_id}/release")
@@ -1780,8 +1672,6 @@ def release_sales_order(
         conn = get_db_connection()
 
         with conn.cursor(row_factory=dict_row) as cur:
-
-            # 1. Check Sales Order.
             cur.execute("""
                 SELECT order_id, status
                 FROM sales_order
@@ -1802,11 +1692,7 @@ def release_sales_order(
                     detail="Only Preparing orders can be released."
                 )
 
-            # 2. Retrieve the Delivery created by Sales.
-            delivery = get_delivery_by_order(
-                cur,
-                order_id
-            )
+            delivery = get_delivery_by_order(cur, order_id)
 
             if delivery is None:
                 raise HTTPException(
@@ -1825,8 +1711,6 @@ def release_sales_order(
                     )
                 )
 
-        # 3. Ask Sales to release the Delivery.
-        # Sales deducts physical stock and records STOCK_OUT.
         sales_result = call_sales_api(
             method="PATCH",
             endpoint=f"/api/deliveries/{delivery_id}/inventory-release"
@@ -1843,10 +1727,7 @@ def release_sales_order(
         raise
 
     except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=500, detail=str(e))
 
     finally:
         if conn is not None:
@@ -1856,14 +1737,10 @@ def release_sales_order(
 # ==========================================
 # FINISHED GOODS RECEIVED
 # ADMIN + STAFF
-# COMPLETED PRODUCTION ORDERS
-# AWAITING INVENTORY INSPECTION
 # ==========================================
 
 @router.get("/finished-goods")
-def get_finished_goods(
-    user: dict = Depends(require_inventory)
-):
+def get_finished_goods(user: dict = Depends(require_inventory)):
     conn = None
 
     try:
@@ -1886,21 +1763,15 @@ def get_finished_goods(
                     p."StartDate",
                     p."Deadline",
                     p."status"
-
                 FROM "PRODUCTION" p
-
                 JOIN "PRODUCT_MASTER" pm
                     ON p."PM_ID" = pm."PM_ID"
-
                 JOIN "ITEM_MASTER" im
                     ON pm."IM_ID" = im."IM_ID"
-
                 JOIN "WAREHOUSE" w
                     ON p."WH_ID" = w."WH_ID"
-
                 WHERE p."status" = 'Released'
                   AND im."ItemType" = 'Finished'
-
                   AND NOT EXISTS (
                       SELECT 1
                       FROM "STOCK_LEDGER" sl
@@ -1908,17 +1779,13 @@ def get_finished_goods(
                           'PROD-' || p."Production_ID"::text
                         AND sl."TransactionType" = 'STOCK_IN'
                   )
-
                 ORDER BY p."Production_ID" DESC
             """)
 
             return cur.fetchall()
 
     except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=500, detail=str(e))
 
     finally:
         if conn is not None:
@@ -1928,7 +1795,6 @@ def get_finished_goods(
 # ==========================================
 # CONFIRM FINISHED GOODS
 # ADMIN + STAFF
-# INVENTORY INSPECTION AND STOCK-IN
 # ==========================================
 
 @router.put("/finished-goods/{production_id}/confirm")
@@ -1943,8 +1809,6 @@ def confirm_finished_goods(
         conn = get_db_connection()
 
         with conn.cursor(row_factory=dict_row) as cur:
-
-            # 1. Retrieve and lock the completed Production record.
             cur.execute("""
                 SELECT
                     p."Production_ID",
@@ -1957,18 +1821,13 @@ def confirm_finished_goods(
                     im."Item_Name",
                     im."ItemType",
                     w."Warehouse_Name"
-
                 FROM "PRODUCTION" p
-
                 JOIN "PRODUCT_MASTER" pm
                     ON p."PM_ID" = pm."PM_ID"
-
                 JOIN "ITEM_MASTER" im
                     ON pm."IM_ID" = im."IM_ID"
-
                 JOIN "WAREHOUSE" w
                     ON p."WH_ID" = w."WH_ID"
-
                 WHERE p."Production_ID" = %s
                 FOR UPDATE OF p
             """, (production_id,))
@@ -1993,15 +1852,15 @@ def confirm_finished_goods(
                     detail="Only finished products can be received."
                 )
 
-            # 2. Get inspection details.
             produced_quantity = production["QuantityProduced"]
             actual_quantity = confirmation.quantity_received
 
             if produced_quantity is None:
                 raise HTTPException(
-                status_code=400,
-                detail="Produced quantity is missing."
-            )
+                    status_code=400,
+                    detail="Produced quantity is missing."
+                )
+
             item_condition = confirmation.item_condition
 
             remarks = (
@@ -2010,11 +1869,23 @@ def confirm_finished_goods(
                 else None
             )
 
-            # 3. Validate accepted quantity.
             if actual_quantity > produced_quantity:
                 raise HTTPException(
                     status_code=400,
-                    detail="Accepted quantity cannot exceed the produced quantity."
+                    detail=(
+                        "Accepted quantity cannot exceed "
+                        "the produced quantity."
+                    )
+                )
+
+            # Damaged finished goods cannot be accepted into stock.
+            if item_condition == "Damaged" and actual_quantity != 0:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        "Damaged finished goods must have "
+                        "an accepted quantity of 0."
+                    )
                 )
 
             if actual_quantity < produced_quantity and not remarks:
@@ -2031,8 +1902,6 @@ def confirm_finished_goods(
 
             im_id = production["IM_ID"]
             wh_id = production["WH_ID"]
-
-            # 4. Prevent duplicate stock confirmation.
             reference_no = f"PROD-{production_id}"
 
             cur.execute("""
@@ -2049,7 +1918,6 @@ def confirm_finished_goods(
                     detail="This Production Order has already been received."
                 )
 
-            # 5. Lock existing stock record.
             cur.execute("""
                 SELECT
                     "STOCK_ID",
@@ -2062,12 +1930,9 @@ def confirm_finished_goods(
             """, (im_id, wh_id))
 
             stock_row = cur.fetchone()
-
             updated_stock = None
 
-            # 6. Add only accepted quantity to STOCK.
             if actual_quantity > 0:
-
                 if stock_row is None:
                     if confirmation.reorder_level is None:
                         raise HTTPException(
@@ -2079,7 +1944,6 @@ def confirm_finished_goods(
                         )
 
                     stock_reorder_level = confirmation.reorder_level
-
                 else:
                     stock_reorder_level = stock_row["reorder_level"]
 
@@ -2091,13 +1955,11 @@ def confirm_finished_goods(
                         "reorder_level"
                     )
                     VALUES (%s, %s, %s, %s)
-
                     ON CONFLICT ("IM_ID", "WH_ID")
                     DO UPDATE SET
                         "quantity_on_hand" =
                             "STOCK"."quantity_on_hand"
                             + EXCLUDED."quantity_on_hand"
-
                     RETURNING
                         "STOCK_ID",
                         "quantity_on_hand",
@@ -2110,7 +1972,6 @@ def confirm_finished_goods(
                 ))
 
                 updated_stock = cur.fetchone()
-
                 actual_stock_balance = updated_stock["quantity_on_hand"]
 
             else:
@@ -2125,12 +1986,7 @@ def confirm_finished_goods(
             if remarks:
                 ledger_remarks += f" | Remarks: {remarks}"
 
-            # 7. Record STOCK_IN in the Stock Ledger.
-            # Quantity = total quantity produced.
-            # ActualQuantity = quantity accepted by Inventory.
-            # Even zero accepted quantity is recorded to prevent
-            # the same Production Order from being confirmed again.
-
+            # Record even zero accepted quantity to prevent duplicate confirmation.
             cur.execute("""
                 INSERT INTO "STOCK_LEDGER" (
                     "IM_ID",
@@ -2162,15 +2018,18 @@ def confirm_finished_goods(
                 actual_quantity,
                 reference_no,
                 user["sub"],
-                ledger_remarks            
-                ))
+                ledger_remarks
+            ))
 
             ledger_result = cur.fetchone()
 
         conn.commit()
 
         return {
-            "message": "Finished goods inspection and stock-in completed successfully.",
+            "message": (
+                "Finished goods inspection and stock-in "
+                "completed successfully."
+            ),
             "Production_ID": production_id,
             "ProductionOrder_ID": production["ProductionOrder_ID"],
             "Item_Name": production["Item_Name"],
@@ -2178,6 +2037,7 @@ def confirm_finished_goods(
             "WH_ID": wh_id,
             "ProducedQuantity": produced_quantity,
             "AcceptedQuantity": actual_quantity,
+            "RejectedQuantity": produced_quantity - actual_quantity,
             "ItemCondition": item_condition,
             "Remarks": remarks,
             "Stock": updated_stock,
@@ -2194,11 +2054,7 @@ def confirm_finished_goods(
     except Exception as e:
         if conn is not None:
             conn.rollback()
-
-        raise HTTPException(
-            status_code=500,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=500, detail=str(e))
 
     finally:
         if conn is not None:
@@ -2208,13 +2064,10 @@ def confirm_finished_goods(
 # ==========================================
 # FINISHED GOODS HISTORY
 # ADMIN + STAFF
-# PREVIOUSLY CONFIRMED PRODUCTION ORDERS
 # ==========================================
 
 @router.get("/finished-goods/history")
-def get_finished_goods_history(
-    user: dict = Depends(require_inventory)
-):
+def get_finished_goods_history(user: dict = Depends(require_inventory)):
     conn = None
 
     try:
@@ -2226,61 +2079,50 @@ def get_finished_goods_history(
                     p."Production_ID",
                     p."ProductionOrder_ID",
                     p."PM_ID",
-
                     pm."IM_ID",
                     im."Item_Name",
                     im."SKU",
-
                     sl."WH_ID",
                     w."Warehouse_Name",
-
                     p."QuantityProduced" AS "ProducedQuantity",
                     sl."ActualQuantity" AS "AcceptedQuantity",
-
                     sl."TransactionType",
                     sl."ReferenceNo",
                     sl."LoggedBy",
                     sl."LogDate",
                     sl."Remarks",
                     sl."LogID"
-
                 FROM "STOCK_LEDGER" sl
-
                 JOIN "PRODUCTION" p
                     ON sl."ReferenceNo" =
                         'PROD-' || p."Production_ID"::text
-
                 JOIN "PRODUCT_MASTER" pm
                     ON p."PM_ID" = pm."PM_ID"
-
                 JOIN "ITEM_MASTER" im
                     ON pm."IM_ID" = im."IM_ID"
-
                 JOIN "WAREHOUSE" w
                     ON sl."WH_ID" = w."WH_ID"
-
                 WHERE sl."TransactionType" = 'STOCK_IN'
                   AND im."ItemType" = 'Finished'
-
                 ORDER BY sl."LogDate" DESC, sl."LogID" DESC
             """)
 
             return cur.fetchall()
 
     except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=500, detail=str(e))
 
     finally:
         if conn is not None:
             conn.close()
 
+
+# ==========================================
+# RETURN WAREHOUSES
+# ==========================================
+
 @router.get("/return-warehouses")
-def get_return_warehouses(
-    user: dict = Depends(require_inventory)
-):
+def get_return_warehouses(user: dict = Depends(require_inventory)):
     conn = None
 
     try:
@@ -2304,10 +2146,14 @@ def get_return_warehouses(
         if conn is not None:
             conn.close()
 
+
+# ==========================================
+# SALES RETURNS
+# ADMIN + STAFF
+# ==========================================
+
 @router.get("/sales-returns")
-def get_sales_returns(
-    user: dict = Depends(require_inventory)
-):
+def get_sales_returns(user: dict = Depends(require_inventory)):
     conn = None
 
     try:
@@ -2324,35 +2170,25 @@ def get_sales_returns(
                     sr.reason,
                     sr.return_amount,
                     sr.status,
-
                     si.invoice_date,
-
                     sod."IM_ID",
-
                     im."Item_Name",
                     im."SKU"
-
                 FROM sales_return sr
-
                 JOIN sales_order_detail sod
                     ON sod.order_detail_id = sr."Order_Detail_ID"
-
                 JOIN "ITEM_MASTER" im
                     ON im."IM_ID" = sod."IM_ID"
-
                 JOIN sales_invoice si
                     ON si.invoice_id = sr.invoice_id
-
                 WHERE sr.status = 'Accepted'
-
-                AND NOT EXISTS (
-                    SELECT 1
-                    FROM "STOCK_LEDGER" sl
-                    WHERE sl."ReferenceNo" =
-                        'SR-' || sr.return_id::text
-                      AND sl."TransactionType" = 'STOCK_IN'
-                )
-
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM "STOCK_LEDGER" sl
+                      WHERE sl."ReferenceNo" =
+                          'SR-' || sr.return_id::text
+                        AND sl."TransactionType" = 'STOCK_IN'
+                  )
                 ORDER BY sr.return_date DESC
             """)
 
@@ -2364,6 +2200,12 @@ def get_sales_returns(
     finally:
         if conn is not None:
             conn.close()
+
+
+# ==========================================
+# CONFIRM SALES RETURN
+# ADMIN + STAFF
+# ==========================================
 
 @router.put("/sales-returns/{return_id}/confirm")
 def confirm_sales_return(
@@ -2377,28 +2219,20 @@ def confirm_sales_return(
         conn = get_db_connection()
 
         with conn.cursor(row_factory=dict_row) as cur:
-
-            # 1. Retrieve and lock the Sales Return.
             cur.execute("""
                 SELECT
                     sr.return_id,
                     sr."Order_Detail_ID",
                     sr.quantity,
                     sr.status,
-
                     sod."IM_ID",
-
                     im."Item_Name",
                     im."SKU"
-
                 FROM sales_return sr
-
                 JOIN sales_order_detail sod
                     ON sod.order_detail_id = sr."Order_Detail_ID"
-
                 JOIN "ITEM_MASTER" im
                     ON sod."IM_ID" = im."IM_ID"
-
                 WHERE sr.return_id = %s
                 FOR UPDATE OF sr
             """, (return_id,))
@@ -2417,10 +2251,8 @@ def confirm_sales_return(
                     detail="Only accepted Sales Returns can be inspected."
                 )
 
-            # 2. Get inspection details.
             returned_quantity = sales_return["quantity"]
             actual_quantity = confirmation.accepted_quantity
-
             item_condition = confirmation.item_condition
 
             remarks = (
@@ -2429,17 +2261,26 @@ def confirm_sales_return(
                 else None
             )
 
-            # 3. Validate accepted quantity.
             if actual_quantity > returned_quantity:
                 raise HTTPException(
                     status_code=400,
                     detail="Accepted quantity cannot exceed returned quantity."
                 )
 
+            # Damaged returned items must not be added to stock.
+            if item_condition == "Damaged" and actual_quantity != 0:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Damaged returns must have an accepted quantity of 0."
+                )
+
             if actual_quantity < returned_quantity and not remarks:
                 raise HTTPException(
                     status_code=400,
-                    detail="Please provide a reason for the unaccepted quantity."
+                    detail=(
+                        "Please provide a reason for the "
+                        "unaccepted quantity."
+                    )
                 )
 
             if item_condition in ["Partial", "Damaged"] and not remarks:
@@ -2449,11 +2290,9 @@ def confirm_sales_return(
                 )
 
             rejected_quantity = returned_quantity - actual_quantity
-
             im_id = sales_return["IM_ID"]
             wh_id = confirmation.warehouse_id
 
-            # 4. Validate selected warehouse.
             cur.execute("""
                 SELECT
                     "WH_ID",
@@ -2470,7 +2309,6 @@ def confirm_sales_return(
                     detail="Selected warehouse not found."
                 )
 
-            # 5. Prevent duplicate stock confirmation.
             reference_no = f"SR-{return_id}"
 
             cur.execute("""
@@ -2487,7 +2325,6 @@ def confirm_sales_return(
                     detail="This Sales Return has already been inspected."
                 )
 
-            # 6. Lock existing stock record.
             cur.execute("""
                 SELECT
                     "STOCK_ID",
@@ -2500,12 +2337,9 @@ def confirm_sales_return(
             """, (im_id, wh_id))
 
             stock_row = cur.fetchone()
-
             updated_stock = None
 
-            # 7. Add only accepted quantity to STOCK.
             if actual_quantity > 0:
-
                 if stock_row is None:
                     if confirmation.reorder_level is None:
                         raise HTTPException(
@@ -2518,7 +2352,6 @@ def confirm_sales_return(
                         )
 
                     stock_reorder_level = confirmation.reorder_level
-
                 else:
                     stock_reorder_level = stock_row["reorder_level"]
 
@@ -2530,13 +2363,11 @@ def confirm_sales_return(
                         "reorder_level"
                     )
                     VALUES (%s, %s, %s, %s)
-
                     ON CONFLICT ("IM_ID", "WH_ID")
                     DO UPDATE SET
                         quantity_on_hand =
                             "STOCK".quantity_on_hand
                             + EXCLUDED.quantity_on_hand
-
                     RETURNING
                         "STOCK_ID",
                         quantity_on_hand,
@@ -2549,7 +2380,6 @@ def confirm_sales_return(
                 ))
 
                 updated_stock = cur.fetchone()
-
                 actual_stock_balance = updated_stock["quantity_on_hand"]
 
             else:
@@ -2559,7 +2389,6 @@ def confirm_sales_return(
                     else 0
                 )
 
-            # 8. Prepare inspection remarks.
             ledger_remarks = (
                 f"Condition: {item_condition} | "
                 f"Accepted: {actual_quantity} | "
@@ -2569,7 +2398,6 @@ def confirm_sales_return(
             if remarks:
                 ledger_remarks += f" | Remarks: {remarks}"
 
-            # 9. Record STOCK_IN in Stock Ledger.
             cur.execute("""
                 INSERT INTO "STOCK_LEDGER" (
                     "IM_ID",
@@ -2599,7 +2427,6 @@ def confirm_sales_return(
 
             ledger_result = cur.fetchone()
 
-            # 10. Update Sales Return status.
             cur.execute("""
                 UPDATE sales_return
                 SET status = 'Inspection Completed'
@@ -2634,11 +2461,7 @@ def confirm_sales_return(
     except Exception as e:
         if conn is not None:
             conn.rollback()
-
-        raise HTTPException(
-            status_code=500,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=500, detail=str(e))
 
     finally:
         if conn is not None:
@@ -2648,13 +2471,10 @@ def confirm_sales_return(
 # ==========================================
 # SALES RETURN INSPECTION HISTORY
 # ADMIN + STAFF
-# PREVIOUSLY INSPECTED SALES RETURNS
 # ==========================================
 
 @router.get("/sales-returns/history")
-def get_sales_returns_history(
-    user: dict = Depends(require_inventory)
-):
+def get_sales_returns_history(user: dict = Depends(require_inventory)):
     conn = None
 
     try:
@@ -2670,57 +2490,41 @@ def get_sales_returns_history(
                     sr.reason,
                     sr.return_amount,
                     sr.status,
-
                     sod."IM_ID",
                     im."Item_Name",
                     im."SKU",
-
                     sl."WH_ID",
                     w."Warehouse_Name",
-
                     sl."Quantity" AS "ReturnedQuantity",
                     sl."ActualQuantity" AS "AcceptedQuantity",
-
                     GREATEST(
                         sl."Quantity" - COALESCE(sl."ActualQuantity", 0),
                         0
                     ) AS "RejectedQuantity",
-
                     sl."TransactionType",
                     sl."ReferenceNo",
                     sl."LoggedBy",
                     sl."LogDate",
                     sl."Remarks",
                     sl."LogID"
-
                 FROM sales_return sr
-
                 JOIN sales_order_detail sod
                     ON sod.order_detail_id = sr."Order_Detail_ID"
-
                 JOIN "ITEM_MASTER" im
                     ON im."IM_ID" = sod."IM_ID"
-
                 JOIN "STOCK_LEDGER" sl
                     ON sl."ReferenceNo" =
                         'SR-' || sr.return_id::text
                     AND sl."TransactionType" = 'STOCK_IN'
-
                 JOIN "WAREHOUSE" w
                     ON w."WH_ID" = sl."WH_ID"
-
-                ORDER BY
-                    sl."LogDate" DESC,
-                    sl."LogID" DESC
+                ORDER BY sl."LogDate" DESC, sl."LogID" DESC
             """)
 
             return cur.fetchall()
 
     except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=str(e)
-        )
+        raise HTTPException(status_code=500, detail=str(e))
 
     finally:
         if conn is not None:

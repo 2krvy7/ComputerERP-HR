@@ -10,6 +10,7 @@ import {
   CalendarDays,
   Wallet,
   LogOut,
+  ArrowLeft,
 } from "lucide-react";
 import { logout, getUser } from "@/components/AuthGate";
 
@@ -23,9 +24,19 @@ const COLORS = {
   logo: "#c0d9d9",
 };
 
+// Department dashboard links
+// Add the Vercel URLs later.
+const DEPARTMENT_DASHBOARDS: Record<string, string | null> = {
+  HR: null,
+  Inventory: "https://computer-erp-inventory-frontend.vercel.app/",
+  Finance: null,
+  Management: null,
+  Procurement: null,
+  Production: null,
+};
+
 const NAV = [
   { label: "Dashboard", href: "/employee-dashboard", Icon: LayoutDashboard },
-  { label: "My Profile", href: "/employee-profile", Icon: CircleUser },
   { label: "My Attendance", href: "/employee-attendance", Icon: Clock3 },
   { label: "My Leave", href: "/employee-leave", Icon: CalendarDays },
   { label: "My Payroll", href: "/employee-payroll", Icon: Wallet },
@@ -35,7 +46,6 @@ type Props = {
   username?: string;
   userId?: string;
   role?: string;
-  // Kept so pages that still pass it don't break; logout always uses AuthGate
   onLogout?: () => void;
 };
 
@@ -51,23 +61,35 @@ export default function EmployeeSidebar({
   role = "Employee",
 }: Props) {
   const pathname = usePathname();
+
   const [hovered, setHovered] = useState<string | null>(null);
-  const [hoverUser, setHoverUser] = useState(false);
+  const [hoverAccount, setHoverAccount] = useState(false);
+  const [hoverDashboard, setHoverDashboard] = useState(false);
   const [hoverLogout, setHoverLogout] = useState(false);
 
   const [displayUsername, setDisplayUsername] = useState(username);
   const [displayRole, setDisplayRole] = useState(role);
+  const [department, setDepartment] = useState<string | null>(null);
 
   // ==========================
-  // SESSION INFO (from token)
+  // SESSION INFO
   // ==========================
 
   useEffect(() => {
     const user = getUser();
     if (!user) return;
 
-    if (user.username) setDisplayUsername(user.username);
-    if (user.role) setDisplayRole(user.role);
+    if (user.username) {
+      setDisplayUsername(user.username);
+    }
+
+    if (user.role) {
+      setDisplayRole(user.role);
+    }
+
+    if (user.department) {
+      setDepartment(user.department);
+    }
   }, []);
 
   // ==========================
@@ -112,6 +134,31 @@ export default function EmployeeSidebar({
     fetchEmployeeName();
   }, [userId]);
 
+  // ==========================
+  // BACK TO DEPARTMENT DASHBOARD
+  // ==========================
+
+  const handleBackToDashboard = () => {
+    if (!department) {
+      return;
+    }
+
+    const dashboardUrl = DEPARTMENT_DASHBOARDS[department];
+
+    if (!dashboardUrl) {
+      return;
+    }
+
+    window.location.href = dashboardUrl;
+  };
+
+  const hasDashboard =
+    !!department && !!DEPARTMENT_DASHBOARDS[department];
+
+  // ==========================
+  // LOGOUT
+  // ==========================
+
   const handleLogout = () => {
     logout();
   };
@@ -135,16 +182,32 @@ export default function EmployeeSidebar({
         fontFamily: "Inter, system-ui, sans-serif",
       }}
     >
-      {/* Logo + title */}
-      <div
+      {/* Your Account */}
+      <Link
+        href="/employee-profile"
+        onMouseEnter={() => setHoverAccount(true)}
+        onMouseLeave={() => setHoverAccount(false)}
         style={{
+          height: "4.2vw",
+          borderRadius: "1vw",
           display: "flex",
           alignItems: "center",
-          gap: "0.65vw",
-          paddingLeft: "1.04vw",
+          gap: "0.9vw",
+          padding: "0 1.2vw",
+          textDecoration: "none",
+          color: pathname?.startsWith("/employee-profile")
+            ? COLORS.sidebar
+            : "white",
+          backgroundColor: pathname?.startsWith("/employee-profile")
+            ? "#ffffff"
+            : hoverAccount
+              ? COLORS.light
+              : "transparent",
+          transition: "background-color 0.15s",
           marginBottom: "1.15vw",
         }}
       >
+        {/* User profile logo */}
         <div
           style={{
             width: "2.65vw",
@@ -156,23 +219,48 @@ export default function EmployeeSidebar({
             alignItems: "center",
             justifyContent: "center",
             color: COLORS.sidebar,
-            fontSize: "0.65vw",
-            fontWeight: 700,
           }}
         >
-          HR
+          <CircleUser
+            style={{
+              width: "1.55vw",
+              height: "1.55vw",
+            }}
+          />
         </div>
 
-        <span
+        {/* Account information */}
+        <div
           style={{
-            fontSize: "0.85vw",
-            fontWeight: 700,
-            whiteSpace: "nowrap",
+            display: "flex",
+            flexDirection: "column",
+            minWidth: 0,
+            lineHeight: 1.3,
           }}
         >
-          HRIS & PAYROLL
-        </span>
-      </div>
+          <span
+            style={{
+              fontSize: "0.78vw",
+              fontWeight: 700,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Your Account
+          </span>
+
+          <span
+            style={{
+              fontSize: "0.52vw",
+              opacity: 0.8,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {displayUsername}
+          </span>
+        </div>
+      </Link>
 
       {/* Navigation */}
       <nav
@@ -226,75 +314,46 @@ export default function EmployeeSidebar({
         })}
       </nav>
 
-      {/* Push user section to bottom */}
+      {/* Push buttons to bottom */}
       <div style={{ flexGrow: 1 }} />
 
-      {/* User card (opens My Profile) */}
-      <Link
-        href="/employee-profile"
-        onMouseEnter={() => setHoverUser(true)}
-        onMouseLeave={() => setHoverUser(false)}
+      {/* Back to Department Dashboard */}
+      <button
+        type="button"
+        onClick={handleBackToDashboard}
+        disabled={!hasDashboard}
+        onMouseEnter={() => setHoverDashboard(true)}
+        onMouseLeave={() => setHoverDashboard(false)}
         style={{
-          height: "5.2vw",
+          height: "3vw",
           borderRadius: "1vw",
           backgroundColor: COLORS.light,
+          border: "none",
+          color: "white",
           display: "flex",
           alignItems: "center",
-          gap: "1vw",
+          gap: "1.2vw",
           padding: "0 1.64vw",
-          textDecoration: "none",
-          color: "white",
-          filter: hoverUser ? "brightness(1.08)" : "none",
+          fontSize: "0.75vw",
+          fontFamily: "inherit",
+          cursor: hasDashboard ? "pointer" : "default",
+          opacity: hasDashboard ? 1 : 0.6,
+          filter:
+            hoverDashboard && hasDashboard
+              ? "brightness(1.12)"
+              : "none",
           transition: "filter 0.15s",
         }}
       >
-        <CircleUser
+        <ArrowLeft
           style={{
             width: "1.5vw",
             height: "1.5vw",
-            flexShrink: 0,
           }}
         />
 
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            lineHeight: 1.3,
-            minWidth: 0,
-          }}
-        >
-          <span
-            style={{
-              fontSize: "0.78vw",
-              fontWeight: 600,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {displayUsername}
-          </span>
-
-          <span
-            style={{
-              fontSize: "0.5vw",
-              opacity: 0.8,
-            }}
-          >
-            {userId}
-          </span>
-
-          <span
-            style={{
-              fontSize: "0.5vw",
-              opacity: 0.8,
-            }}
-          >
-            {displayRole}
-          </span>
-        </div>
-      </Link>
+        Back to {department || "Department"}
+      </button>
 
       {/* Logout */}
       <button
