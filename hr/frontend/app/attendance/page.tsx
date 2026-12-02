@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import HRISSidebar from "@/components/HRISSidebar";
+import { getUser } from "@/components/AuthGate";
 import "./attendance.css";
 
 type Employee = {
@@ -47,6 +48,8 @@ export default function AttendancePage() {
   const [editingAttendance, setEditingAttendance] =
     useState<Attendance | null>(null);
 
+  const [isAdmin, setIsAdmin] = useState(false);
+
   const [currentDate, setCurrentDate] = useState("");
   const [today, setToday] = useState("");
 
@@ -66,6 +69,15 @@ export default function AttendancePage() {
   // =========================
 
   useEffect(() => {
+    const user = getUser();
+
+    if (
+      user?.role === "Admin" ||
+      user?.role === "SuperAdmin"
+    ) {
+      setIsAdmin(true);
+    }
+
     const now = new Date();
 
     setCurrentDate(
@@ -212,8 +224,9 @@ export default function AttendancePage() {
   const openEditModal = (
     record: Attendance
   ) => {
-    setEditingAttendance(record);
+    if (!isAdmin) return;
 
+    setEditingAttendance(record);
     setShowModal(true);
   };
 
@@ -230,6 +243,8 @@ export default function AttendancePage() {
     e: React.FormEvent
   ) => {
     e.preventDefault();
+
+    if (!isAdmin) return;
 
     if (!editingAttendance) {
       return;
@@ -301,6 +316,8 @@ export default function AttendancePage() {
   const deleteAttendance = async (
     attendanceId: number
   ) => {
+    if (!isAdmin) return;
+
     const confirmDelete = confirm(
       "Are you sure you want to delete this attendance record?"
     );
@@ -1065,47 +1082,54 @@ export default function AttendancePage() {
                           <div className="actions">
 
                             {record.attendance_id ? (
-                              <>
+                              isAdmin ? (
+                                <>
+                                  <button
+                                    className="edit-btn"
+                                    onClick={() => {
 
-                                <button
-                                  className="edit-btn"
-                                  onClick={() => {
+                                      const fullRecord =
+                                        attendance.find(
+                                          (item) =>
+                                            item.attendance_id ===
+                                            record.attendance_id
+                                        );
 
-                                    const fullRecord =
-                                      attendance.find(
-                                        (item) =>
-                                          item.attendance_id ===
-                                          record.attendance_id
-                                      );
-
-                                    if (
-                                      fullRecord
-                                    ) {
-                                      openEditModal(
+                                      if (
                                         fullRecord
-                                      );
-                                    }
+                                      ) {
+                                        openEditModal(
+                                          fullRecord
+                                        );
+                                      }
 
+                                    }}
+                                  >
+                                    Edit
+                                  </button>
+
+                                  <button
+                                    className="delete-btn"
+                                    onClick={() =>
+                                      deleteAttendance(
+                                        record.attendance_id!
+                                      )
+                                    }
+                                  >
+                                    Delete
+                                  </button>
+                                </>
+                              ) : (
+                                <span
+                                  style={{
+                                    color: "#8a9a9f",
+                                    fontSize: "0.75vw",
                                   }}
                                 >
-                                  Edit
-                                </button>
-
-                                <button
-                                  className="delete-btn"
-                                  onClick={() =>
-                                    deleteAttendance(
-                                      record.attendance_id!
-                                    )
-                                  }
-                                >
-                                  Delete
-                                </button>
-
-                              </>
-
+                                  View only
+                                </span>
+                              )
                             ) : (
-
                               <span
                                 style={{
                                   color: "#8a9a9f",
@@ -1114,7 +1138,6 @@ export default function AttendancePage() {
                               >
                                 No record
                               </span>
-
                             )}
 
                           </div>
@@ -1143,7 +1166,8 @@ export default function AttendancePage() {
       ========================= */}
 
       {showModal &&
-        editingAttendance && (
+        editingAttendance &&
+        isAdmin && (
           <div
             className="modal-overlay"
             onClick={
