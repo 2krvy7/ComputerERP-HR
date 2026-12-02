@@ -1,6 +1,7 @@
 "use client";
 
 import HRISSidebar from "@/components/HRISSidebar";
+import { getUser } from "@/components/AuthGate";
 import { useEffect, useRef, useState } from "react";
 import "./payroll.css";
 
@@ -73,6 +74,12 @@ export default function PayrollPage() {
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
 
+  // =========================
+  // RBAC
+  // =========================
+
+  const [isAdmin, setIsAdmin] = useState(false);
+
   const [employeeSearch, setEmployeeSearch] = useState("");
   const [showEmployeeDropdown, setShowEmployeeDropdown] =
     useState(false);
@@ -121,6 +128,15 @@ export default function PayrollPage() {
   ========================= */
 
   useEffect(() => {
+    const user = getUser();
+
+    if (
+      user?.role === "Admin" ||
+      user?.role === "SuperAdmin"
+    ) {
+      setIsAdmin(true);
+    }
+
     const now = new Date();
 
     setCurrentDate(
@@ -148,7 +164,10 @@ export default function PayrollPage() {
   ========================= */
 
   useEffect(() => {
+    // Payroll calculations are only needed
+    // while the Admin modal is open.
     if (
+      !isAdmin ||
       !showModal ||
       !form.employee_id ||
       !form.pay_period.trim()
@@ -175,6 +194,7 @@ export default function PayrollPage() {
       clearInterval(interval);
     };
   }, [
+    isAdmin,
     showModal,
     form.employee_id,
     form.pay_period,
@@ -448,6 +468,8 @@ export default function PayrollPage() {
   const changeCalendarMonth = (
     amount: number
   ) => {
+    if (!isAdmin) return;
+
     const date = getCalendarDate();
 
     date.setMonth(
@@ -462,6 +484,8 @@ export default function PayrollPage() {
   };
 
   const openPayPeriodCalendar = () => {
+    if (!isAdmin) return;
+
     if (form.pay_period) {
       const existing =
         parseExistingPayPeriod(
@@ -506,6 +530,8 @@ export default function PayrollPage() {
   const handlePayPeriodDateClick = (
     date: string
   ) => {
+    if (!isAdmin) return;
+
     /*
      * First click = start date
      */
@@ -534,6 +560,8 @@ export default function PayrollPage() {
   };
 
   const applyPayPeriod = () => {
+    if (!isAdmin) return;
+
     if (
       !payPeriodStart ||
       !payPeriodEnd
@@ -568,6 +596,8 @@ export default function PayrollPage() {
   };
 
   const cancelPayPeriodSelection = () => {
+    if (!isAdmin) return;
+
     setShowPayPeriodCalendar(false);
   };
 
@@ -616,6 +646,8 @@ export default function PayrollPage() {
   ========================= */
 
   const resetForm = () => {
+    if (!isAdmin) return;
+
     setForm({
       employee_id: "",
       basic_salary: "0",
@@ -655,6 +687,8 @@ export default function PayrollPage() {
   ========================= */
 
   const openAddModal = () => {
+    if (!isAdmin) return;
+
     resetForm();
     setShowModal(true);
   };
@@ -666,6 +700,8 @@ export default function PayrollPage() {
   const openEditModal = (
     record: Payroll
   ) => {
+    if (!isAdmin) return;
+
     setEditingId(
       record.payroll_id
     );
@@ -833,6 +869,8 @@ export default function PayrollPage() {
   ========================= */
 
   const closeModal = () => {
+    if (!isAdmin) return;
+
     setShowModal(false);
     resetForm();
   };
@@ -846,6 +884,8 @@ export default function PayrollPage() {
       HTMLInputElement | HTMLSelectElement
     >
   ) => {
+    if (!isAdmin) return;
+
     const {
       name,
       value,
@@ -869,6 +909,7 @@ export default function PayrollPage() {
       deductions: string
     ) => {
       if (
+        !isAdmin ||
         !employeeId ||
         !payPeriod.trim()
       ) {
@@ -1010,6 +1051,8 @@ export default function PayrollPage() {
   const handleOvertimeChange = (
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
+    if (!isAdmin) return;
+
     const value =
       e.target.value;
 
@@ -1040,6 +1083,8 @@ export default function PayrollPage() {
     (
       e: React.ChangeEvent<HTMLInputElement>
     ) => {
+      if (!isAdmin) return;
+
       const value =
         e.target.value;
 
@@ -1110,6 +1155,8 @@ export default function PayrollPage() {
     (
       e: React.ChangeEvent<HTMLInputElement>
     ) => {
+      if (!isAdmin) return;
+
       const value =
         e.target.value;
 
@@ -1171,6 +1218,8 @@ export default function PayrollPage() {
   const selectEmployee = (
     employee: Employee
   ) => {
+    if (!isAdmin) return;
+
     const employeeName =
       `${employee.first_name} ${employee.last_name}`;
 
@@ -1232,6 +1281,10 @@ export default function PayrollPage() {
       e: React.FormEvent
     ) => {
       e.preventDefault();
+
+      if (!isAdmin) {
+        return;
+      }
 
       if (
         !form.employee_id
@@ -1379,6 +1432,10 @@ export default function PayrollPage() {
     async (
       payrollId: number
     ) => {
+      if (!isAdmin) {
+        return;
+      }
+
       const confirmed =
         confirm(
           "Are you sure you want to delete this payroll record?"
@@ -1648,14 +1705,17 @@ export default function PayrollPage() {
 
             </div>
 
-            <button
-              className="add-button"
-              onClick={
-                openAddModal
-              }
-            >
-              + Add Payroll
-            </button>
+            {/* ADMIN ONLY */}
+            {isAdmin && (
+              <button
+                className="add-button"
+                onClick={
+                  openAddModal
+                }
+              >
+                + Add Payroll
+              </button>
+            )}
 
           </div>
 
@@ -1927,8 +1987,8 @@ export default function PayrollPage() {
 
       </main>
 
-      {/* MODAL */}
-      {showModal && (
+      {/* MODAL - ADMIN ONLY */}
+      {showModal && isAdmin && (
 
         <div className="modal-overlay">
 
