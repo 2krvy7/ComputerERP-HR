@@ -22,14 +22,6 @@ type Attendance = {
   status: string;
 };
 
-type AttendanceForm = {
-  employee_id: string;
-  date: string;
-  time_in: string;
-  time_out: string;
-  status: string;
-};
-
 type DailyAttendance = {
   employee_id: number;
   employee_name: string;
@@ -59,14 +51,6 @@ export default function AttendancePage() {
   const [today, setToday] = useState("");
 
   // =========================
-  // EMPLOYEE SEARCH
-  // =========================
-
-  const [employeeSearch, setEmployeeSearch] = useState("");
-  const [showEmployeeDropdown, setShowEmployeeDropdown] =
-    useState(false);
-
-  // =========================
   // EMPLOYEE HISTORY MODAL
   // =========================
 
@@ -76,18 +60,6 @@ export default function AttendancePage() {
 
   const [calendarMonth, setCalendarMonth] =
     useState<Date | null>(null);
-
-  // =========================
-  // FORM
-  // =========================
-
-  const [form, setForm] = useState<AttendanceForm>({
-    employee_id: "",
-    date: "",
-    time_in: "",
-    time_out: "",
-    status: "Present",
-  });
 
   // =========================
   // LOAD DATA
@@ -158,27 +130,10 @@ export default function AttendancePage() {
   // DATE HELPERS
   // =========================
 
-  const getTodayString = () => {
-    const todayDate = new Date();
-
-    const year = todayDate.getFullYear();
-    const month = String(
-      todayDate.getMonth() + 1
-    ).padStart(2, "0");
-    const day = String(
-      todayDate.getDate()
-    ).padStart(2, "0");
-
-    return `${year}-${month}-${day}`;
-  };
-
   const formatDate = (dateString: string) => {
     if (!dateString) return "—";
 
-    const cleanDate = String(dateString).substring(
-      0,
-      10
-    );
+    const cleanDate = String(dateString).substring(0, 10);
 
     const parts = cleanDate.split("-");
 
@@ -202,11 +157,7 @@ export default function AttendancePage() {
       return "—";
     }
 
-    const date = new Date(
-      year,
-      month - 1,
-      day
-    );
+    const date = new Date(year, month - 1, day);
 
     return date.toLocaleDateString("en-US", {
       month: "short",
@@ -255,87 +206,6 @@ export default function AttendancePage() {
   };
 
   // =========================
-  // FILTER EMPLOYEES
-  // =========================
-
-  const filteredEmployees = employees.filter(
-    (employee) => {
-      const fullName =
-        `${employee.first_name} ${employee.last_name}`.toLowerCase();
-
-      return fullName.includes(
-        employeeSearch.toLowerCase()
-      );
-    }
-  );
-
-  // =========================
-  // SELECT EMPLOYEE
-  // =========================
-
-  const selectEmployee = (
-    employee: Employee
-  ) => {
-    setForm((prev) => ({
-      ...prev,
-      employee_id: String(
-        employee.employee_id
-      ),
-    }));
-
-    setEmployeeSearch(
-      `${employee.first_name} ${employee.last_name}`
-    );
-
-    setShowEmployeeDropdown(false);
-  };
-
-  // =========================
-  // ADD ATTENDANCE
-  // =========================
-
-  const openAddModal = () => {
-    setEditingAttendance(null);
-
-    setForm({
-      employee_id: "",
-      date: getTodayString(),
-      time_in: "",
-      time_out: "",
-      status: "Present",
-    });
-
-    setEmployeeSearch("");
-    setShowEmployeeDropdown(false);
-
-    setShowModal(true);
-  };
-
-  const openAddForEmployee = (
-    record: DailyAttendance
-  ) => {
-    setEditingAttendance(null);
-
-    setForm({
-      employee_id: String(
-        record.employee_id
-      ),
-      date: getTodayString(),
-      time_in: "",
-      time_out: "",
-      status: "Present",
-    });
-
-    setEmployeeSearch(
-      record.employee_name
-    );
-
-    setShowEmployeeDropdown(false);
-
-    setShowModal(true);
-  };
-
-  // =========================
   // EDIT ATTENDANCE
   // =========================
 
@@ -344,33 +214,12 @@ export default function AttendancePage() {
   ) => {
     setEditingAttendance(record);
 
-    setForm({
-      employee_id: String(
-        record.employee_id
-      ),
-      date: String(record.date).substring(
-        0,
-        10
-      ),
-      time_in: record.time_in || "",
-      time_out: record.time_out || "",
-      status: record.status,
-    });
-
-    setEmployeeSearch(
-      record.employee_name
-    );
-
-    setShowEmployeeDropdown(false);
-
     setShowModal(true);
   };
 
   const closeModal = () => {
     setShowModal(false);
     setEditingAttendance(null);
-    setEmployeeSearch("");
-    setShowEmployeeDropdown(false);
   };
 
   // =========================
@@ -382,56 +231,36 @@ export default function AttendancePage() {
   ) => {
     e.preventDefault();
 
-    if (!form.employee_id) {
-      alert(
-        "Please select an employee from the search results."
-      );
+    if (!editingAttendance) {
       return;
     }
 
     try {
       const payload = {
         employee_id: Number(
-          form.employee_id
+          editingAttendance.employee_id
         ),
-        date: form.date,
-        time_in: form.time_in || null,
+        date: String(
+          editingAttendance.date
+        ).substring(0, 10),
+        time_in:
+          editingAttendance.time_in || null,
         time_out:
-          form.time_out || null,
-        status: form.status,
+          editingAttendance.time_out || null,
+        status:
+          editingAttendance.status,
       };
 
-      let response;
-
-      if (editingAttendance) {
-        response = await fetch(
-          `${API}/attendance/${editingAttendance.attendance_id}`,
-          {
-            method: "PUT",
-            headers: {
-              "Content-Type":
-                "application/json",
-            },
-            body: JSON.stringify(
-              payload
-            ),
-          }
-        );
-      } else {
-        response = await fetch(
-          `${API}/attendance/`,
-          {
-            method: "POST",
-            headers: {
-              "Content-Type":
-                "application/json",
-            },
-            body: JSON.stringify(
-              payload
-            ),
-          }
-        );
-      }
+      const response = await fetch(
+        `${API}/attendance/${editingAttendance.attendance_id}`,
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(payload),
+        }
+      );
 
       if (!response.ok) {
         const errorData =
@@ -444,7 +273,7 @@ export default function AttendancePage() {
 
         alert(
           errorData.detail ||
-            "Something went wrong while saving attendance."
+            "Something went wrong while updating attendance."
         );
 
         return;
@@ -455,7 +284,7 @@ export default function AttendancePage() {
       await fetchAttendance();
     } catch (error) {
       console.error(
-        "Error saving attendance:",
+        "Error updating attendance:",
         error
       );
 
@@ -1021,15 +850,6 @@ export default function AttendancePage() {
               </p>
             </div>
 
-            <button
-              className="add-button"
-              onClick={
-                openAddModal
-              }
-            >
-              + Add Attendance
-            </button>
-
           </div>
 
           {/* FILTERS */}
@@ -1286,16 +1106,14 @@ export default function AttendancePage() {
 
                             ) : (
 
-                              <button
-                                className="add-small-btn"
-                                onClick={() =>
-                                  openAddForEmployee(
-                                    record
-                                  )
-                                }
+                              <span
+                                style={{
+                                  color: "#8a9a9f",
+                                  fontSize: "0.75vw",
+                                }}
                               >
-                                Add
-                              </button>
+                                No record
+                              </span>
 
                             )}
 
@@ -1321,355 +1139,229 @@ export default function AttendancePage() {
       </main>
 
       {/* =========================
-          ADD / EDIT MODAL
+          EDIT MODAL
       ========================= */}
 
-      {showModal && (
-        <div
-          className="modal-overlay"
-          onClick={
-            closeModal
-          }
-        >
-
+      {showModal &&
+        editingAttendance && (
           <div
-            className="modal"
-            onClick={(e) =>
-              e.stopPropagation()
+            className="modal-overlay"
+            onClick={
+              closeModal
             }
           >
 
-            <div className="modal-header">
-
-              <div>
-
-                <h2>
-                  {editingAttendance
-                    ? "Edit Attendance"
-                    : "Add Attendance"}
-                </h2>
-
-                <p>
-                  {editingAttendance
-                    ? "Update the attendance record"
-                    : "Create a new attendance record"}
-                </p>
-
-              </div>
-
-              <button
-                className="close-button"
-                onClick={
-                  closeModal
-                }
-              >
-                ×
-              </button>
-
-            </div>
-
-            <form
-              onSubmit={
-                handleSubmit
+            <div
+              className="modal"
+              onClick={(e) =>
+                e.stopPropagation()
               }
             >
 
-              <div className="form-grid">
+              <div className="modal-header">
 
-                {/* EMPLOYEE SEARCH */}
-                <div className="form-group employee-search-group">
+                <div>
 
-                  <label>
-                    Employee *
-                  </label>
+                  <h2>
+                    Edit Attendance
+                  </h2>
 
-                  <div className="employee-search-wrapper">
-
-                    <input
-                      type="text"
-                      placeholder="Type employee name..."
-                      value={
-                        employeeSearch
-                      }
-                      onChange={(e) => {
-
-                        const value =
-                          e.target.value;
-
-                        setEmployeeSearch(
-                          value
-                        );
-
-                        setForm(
-                          (prev) => ({
-                            ...prev,
-                            employee_id:
-                              "",
-                          })
-                        );
-
-                        setShowEmployeeDropdown(
-                          value.length >
-                            0
-                        );
-
-                      }}
-                      onFocus={() => {
-
-                        if (
-                          employeeSearch
-                        ) {
-                          setShowEmployeeDropdown(
-                            true
-                          );
-                        }
-
-                      }}
-                      required={
-                        !form.employee_id
-                      }
-                    />
-
-                    {showEmployeeDropdown &&
-                      employeeSearch && (
-
-                        <div className="employee-dropdown">
-
-                          {filteredEmployees.length >
-                          0 ? (
-
-                            filteredEmployees.map(
-                              (
-                                employee
-                              ) => (
-
-                                <div
-                                  key={
-                                    employee.employee_id
-                                  }
-                                  className="employee-option"
-                                  onMouseDown={(
-                                    e
-                                  ) => {
-
-                                    e.preventDefault();
-
-                                    selectEmployee(
-                                      employee
-                                    );
-
-                                  }}
-                                >
-
-                                  <div className="employee-option-avatar">
-
-                                    {
-                                      employee
-                                        .first_name[0]
-                                    }
-
-                                    {
-                                      employee
-                                        .last_name[0]
-                                    }
-
-                                  </div>
-
-                                  <div>
-
-                                    <strong>
-                                      {
-                                        employee.first_name
-                                      }{" "}
-                                      {
-                                        employee.last_name
-                                      }
-                                    </strong>
-
-                                    <small>
-                                      Employee #
-                                      {
-                                        employee.employee_id
-                                      }
-                                    </small>
-
-                                  </div>
-
-                                </div>
-
-                              )
-                            )
-
-                          ) : (
-
-                            <div className="no-employees">
-                              No employees found
-                            </div>
-
-                          )}
-
-                        </div>
-
-                      )}
-
-                  </div>
-
-                  {form.employee_id && (
-
-                    <small className="selected-employee">
-
-                      Selected employee ID:{" "}
-                      {
-                        form.employee_id
-                      }
-
-                    </small>
-
-                  )}
+                  <p>
+                    Update the attendance record
+                  </p>
 
                 </div>
-
-                {/* DATE */}
-                <div className="form-group">
-
-                  <label>
-                    Date *
-                  </label>
-
-                  <input
-                    type="date"
-                    value={
-                      form.date
-                    }
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        date: e.target.value,
-                      })
-                    }
-                    required
-                  />
-
-                </div>
-
-                {/* TIME IN */}
-                <div className="form-group">
-
-                  <label>
-                    Time In
-                  </label>
-
-                  <input
-                    type="time"
-                    value={
-                      form.time_in
-                    }
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        time_in:
-                          e.target.value,
-                      })
-                    }
-                  />
-
-                </div>
-
-                {/* TIME OUT */}
-                <div className="form-group">
-
-                  <label>
-                    Time Out
-                  </label>
-
-                  <input
-                    type="time"
-                    value={
-                      form.time_out
-                    }
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        time_out:
-                          e.target.value,
-                      })
-                    }
-                  />
-
-                </div>
-
-                {/* STATUS */}
-                <div className="form-group">
-
-                  <label>
-                    Status *
-                  </label>
-
-                  <select
-                    value={
-                      form.status
-                    }
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        status:
-                          e.target.value,
-                      })
-                    }
-                    required
-                  >
-
-                    <option value="Present">
-                      Present
-                    </option>
-
-                    <option value="Late">
-                      Late
-                    </option>
-
-                    <option value="Absent">
-                      Absent
-                    </option>
-
-                    <option value="Leave">
-                      Leave
-                    </option>
-
-                  </select>
-
-                </div>
-
-              </div>
-
-              <div className="modal-actions">
 
                 <button
-                  type="button"
-                  className="cancel-button"
+                  className="close-button"
                   onClick={
                     closeModal
                   }
                 >
-                  Cancel
-                </button>
-
-                <button
-                  type="submit"
-                  className="save-button"
-                >
-                  {editingAttendance
-                    ? "Update Attendance"
-                    : "Save Attendance"}
+                  ×
                 </button>
 
               </div>
 
-            </form>
+              <form
+                onSubmit={
+                  handleSubmit
+                }
+              >
+
+                <div className="form-grid">
+
+                  {/* EMPLOYEE */}
+                  <div className="form-group">
+
+                    <label>
+                      Employee
+                    </label>
+
+                    <input
+                      type="text"
+                      value={
+                        editingAttendance.employee_name
+                      }
+                      disabled
+                    />
+
+                  </div>
+
+                  {/* DATE */}
+                  <div className="form-group">
+
+                    <label>
+                      Date
+                    </label>
+
+                    <input
+                      type="date"
+                      value={String(
+                        editingAttendance.date
+                      ).substring(
+                        0,
+                        10
+                      )}
+                      disabled
+                    />
+
+                  </div>
+
+                  {/* TIME IN */}
+                  <div className="form-group">
+
+                    <label>
+                      Time In
+                    </label>
+
+                    <input
+                      type="time"
+                      value={
+                        editingAttendance.time_in ||
+                        ""
+                      }
+                      onChange={(e) =>
+                        setEditingAttendance(
+                          (prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  time_in:
+                                    e.target.value ||
+                                    null,
+                                }
+                              : prev
+                        )
+                      }
+                    />
+
+                  </div>
+
+                  {/* TIME OUT */}
+                  <div className="form-group">
+
+                    <label>
+                      Time Out
+                    </label>
+
+                    <input
+                      type="time"
+                      value={
+                        editingAttendance.time_out ||
+                        ""
+                      }
+                      onChange={(e) =>
+                        setEditingAttendance(
+                          (prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  time_out:
+                                    e.target.value ||
+                                    null,
+                                }
+                              : prev
+                        )
+                      }
+                    />
+
+                  </div>
+
+                  {/* STATUS */}
+                  <div className="form-group">
+
+                    <label>
+                      Status
+                    </label>
+
+                    <select
+                      value={
+                        editingAttendance.status
+                      }
+                      onChange={(e) =>
+                        setEditingAttendance(
+                          (prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  status:
+                                    e.target.value,
+                                }
+                              : prev
+                        )
+                      }
+                    >
+
+                      <option value="Present">
+                        Present
+                      </option>
+
+                      <option value="Late">
+                        Late
+                      </option>
+
+                      <option value="Absent">
+                        Absent
+                      </option>
+
+                      <option value="Leave">
+                        Leave
+                      </option>
+
+                    </select>
+
+                  </div>
+
+                </div>
+
+                <div className="modal-actions">
+
+                  <button
+                    type="button"
+                    className="cancel-button"
+                    onClick={
+                      closeModal
+                    }
+                  >
+                    Cancel
+                  </button>
+
+                  <button
+                    type="submit"
+                    className="save-button"
+                  >
+                    Update Attendance
+                  </button>
+
+                </div>
+
+              </form>
+
+            </div>
 
           </div>
-
-        </div>
-      )}
+        )}
 
       {/* =========================
           EMPLOYEE HISTORY MODAL
