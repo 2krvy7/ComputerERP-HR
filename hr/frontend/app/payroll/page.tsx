@@ -20,6 +20,7 @@ type Payroll = {
   basic_salary: number;
   pay_period: string;
   overtime: number;
+  overtime_hours?: number;
   gross_salary: number;
   sss: number;
   philhealth: number;
@@ -45,7 +46,9 @@ type PayrollForm = {
   basic_salary: string;
   semi_monthly_basic_salary: string;
   pay_period: string;
+
   overtime: string;
+  overtime_hours: string;
 
   present_days: string;
   absent_days: string;
@@ -112,7 +115,9 @@ export default function PayrollPage() {
     basic_salary: "0",
     semi_monthly_basic_salary: "0",
     pay_period: "",
+
     overtime: "0",
+    overtime_hours: "0",
 
     present_days: "0",
     absent_days: "0",
@@ -172,8 +177,14 @@ export default function PayrollPage() {
   ========================= */
 
   useEffect(() => {
-    // Payroll calculations are only needed
-    // while the Admin modal is open.
+    /*
+     * Payroll calculations are only needed
+     * while the Admin modal is open.
+     *
+     * Overtime is NOT a dependency because
+     * overtime is calculated by the backend
+     * from Attendance.
+     */
     if (
       !isAdmin ||
       !showModal ||
@@ -187,7 +198,6 @@ export default function PayrollPage() {
       calculatePayroll(
         form.employee_id,
         form.pay_period,
-        form.overtime,
         form.deductions
       );
     };
@@ -206,7 +216,6 @@ export default function PayrollPage() {
     showModal,
     form.employee_id,
     form.pay_period,
-    form.overtime,
     form.deductions,
   ]);
 
@@ -611,7 +620,6 @@ export default function PayrollPage() {
       calculatePayroll(
         form.employee_id,
         formattedPeriod,
-        form.overtime,
         form.deductions
       );
     }
@@ -675,7 +683,9 @@ export default function PayrollPage() {
       basic_salary: "0",
       semi_monthly_basic_salary: "0",
       pay_period: "",
+
       overtime: "0",
+      overtime_hours: "0",
 
       present_days: "0",
       absent_days: "0",
@@ -756,6 +766,12 @@ export default function PayrollPage() {
       overtime:
         String(
           record.overtime ??
+            0
+        ),
+
+      overtime_hours:
+        String(
+          record.overtime_hours ??
             0
         ),
 
@@ -927,7 +943,6 @@ export default function PayrollPage() {
     async (
       employeeId: string,
       payPeriod: string,
-      overtime: string,
       deductions: string
     ) => {
       if (
@@ -946,9 +961,7 @@ export default function PayrollPage() {
           await fetch(
             `${API}/payroll/calculate?employee_id=${employeeId}&pay_period=${encodeURIComponent(
               payPeriod
-            )}&overtime=${Number(
-              overtime
-            ) || 0}&deductions=${Number(
+            )}&overtime=0&deductions=${Number(
               deductions
             ) || 0}&_=${Date.now()}`,
             {
@@ -1017,6 +1030,24 @@ export default function PayrollPage() {
                 0
             ),
 
+          /*
+           * AUTOMATIC OVERTIME
+           *
+           * overtime_hours = number of OT hours
+           * overtime = actual OT pay
+           */
+          overtime_hours:
+            String(
+              data.overtime_hours ??
+                0
+            ),
+
+          overtime:
+            String(
+              data.overtime ??
+                0
+            ),
+
           gross_salary:
             String(
               data.gross_salary ??
@@ -1057,12 +1088,6 @@ export default function PayrollPage() {
                 )
               )
             ),
-
-          overtime:
-            String(
-              data.overtime ??
-                0
-            ),
         }));
       } catch (error) {
         console.error(
@@ -1071,37 +1096,6 @@ export default function PayrollPage() {
         );
       }
     };
-
-  /* =========================
-     OVERTIME
-  ========================= */
-
-  const handleOvertimeChange = (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    if (!isAdmin) return;
-
-    const value =
-      e.target.value;
-
-    setForm((prev) => ({
-      ...prev,
-      overtime: value,
-    }));
-
-    if (
-      form.employee_id &&
-      form.pay_period.trim() !==
-        ""
-    ) {
-      calculatePayroll(
-        form.employee_id,
-        form.pay_period,
-        value,
-        form.deductions
-      );
-    }
-  };
 
   /* =========================
      OTHER DEDUCTIONS
@@ -1116,49 +1110,10 @@ export default function PayrollPage() {
       const value =
         e.target.value;
 
-      const gross =
-        Number(
-          form.gross_salary
-        ) || 0;
-
-      const sss =
-        Number(
-          form.sss
-        ) || 0;
-
-      const philhealth =
-        Number(
-          form.philhealth
-        ) || 0;
-
-      const pagibig =
-        Number(
-          form.pag_ibig
-        ) || 0;
-
-      const deductions =
-        Number(
-          value
-        ) || 0;
-
-      const netSalary =
-        gross -
-        sss -
-        philhealth -
-        pagibig -
-        deductions;
-
       setForm((prev) => ({
         ...prev,
         deductions:
           value,
-        net_salary:
-          String(
-            Math.max(
-              0,
-              netSalary
-            )
-          ),
       }));
 
       if (
@@ -1169,7 +1124,6 @@ export default function PayrollPage() {
         calculatePayroll(
           form.employee_id,
           form.pay_period,
-          form.overtime,
           value
         );
       }
@@ -1235,6 +1189,9 @@ export default function PayrollPage() {
 
         overtime:
           "0",
+
+        overtime_hours:
+          "0",
       }));
 
       setShowEmployeeDropdown(
@@ -1280,7 +1237,6 @@ export default function PayrollPage() {
       calculatePayroll(
         employeeId,
         form.pay_period,
-        form.overtime,
         form.deductions
       );
     }
@@ -1344,6 +1300,10 @@ export default function PayrollPage() {
         pay_period:
           form.pay_period,
 
+        /*
+         * This value is calculated by
+         * the backend from Attendance.
+         */
         overtime:
           Number(
             form.overtime
@@ -2174,11 +2134,33 @@ export default function PayrollPage() {
 
               </div>
 
-              {/* OVERTIME */}
+              {/* OVERTIME HOURS */}
               <div className="form-group">
 
                 <label>
-                  Overtime
+                  Overtime Hours
+                </label>
+
+                <div className="calculated-field">
+                  {Number(
+                    viewingPayroll.overtime_hours ??
+                      0
+                  ).toFixed(2)}
+                  {" "}hours
+                </div>
+
+                <small className="calculation-note">
+                  Automatically calculated
+                  from Attendance.
+                </small>
+
+              </div>
+
+              {/* OVERTIME PAY */}
+              <div className="form-group">
+
+                <label>
+                  Overtime Pay
                 </label>
 
                 <div className="calculated-field">
@@ -2188,8 +2170,8 @@ export default function PayrollPage() {
                 </div>
 
                 <small className="calculation-note">
-                  Automatically calculated
-                  from attendance.
+                  Based on approved
+                  overtime hours.
                 </small>
 
               </div>
@@ -2469,8 +2451,8 @@ export default function PayrollPage() {
                 </h2>
 
                 <p>
-                  Salary and attendance
-                  deductions are
+                  Salary, attendance,
+                  and overtime are
                   automatically calculated.
                 </p>
 
@@ -2939,7 +2921,7 @@ export default function PayrollPage() {
                         {
                           form.absent_days
                         }
-                      </span>
+                      </strong>
 
                     </div>
 
@@ -2978,11 +2960,37 @@ export default function PayrollPage() {
 
                 </div>
 
-                {/* OVERTIME */}
+                {/* OVERTIME HOURS */}
                 <div className="form-group">
 
                   <label>
-                    Overtime
+                    Overtime Hours
+                  </label>
+
+                  <div className="calculated-field">
+
+                    {Number(
+                      form.overtime_hours ||
+                        0
+                    ).toFixed(2)}
+
+                    {" "}hours
+
+                  </div>
+
+                  <small className="calculation-note">
+                    Automatically calculated
+                    from Attendance. Overtime
+                    starts after 5:00 PM.
+                  </small>
+
+                </div>
+
+                {/* OVERTIME PAY */}
+                <div className="form-group">
+
+                  <label>
+                    Overtime Pay
                   </label>
 
                   <div className="calculated-field">
@@ -3005,8 +3013,7 @@ export default function PayrollPage() {
 
                   <small className="calculation-note">
                     Automatically calculated
-                    from Attendance. Overtime
-                    starts after 5:00 PM.
+                    from overtime hours.
                   </small>
 
                 </div>
