@@ -2,7 +2,7 @@ from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from datetime import date
 from database import get_db_connection
-from auth import require_hr, require_admin
+from auth import current_user, require_hr, require_admin
 
 router = APIRouter(
     prefix="/leave",
@@ -27,6 +27,102 @@ class LeaveUpdate(BaseModel):
     reason: str
     status: str
 
+
+# =========================================================
+# GET MY LEAVE RECORDS
+# Employee self-service endpoint
+# =========================================================
+
+@router.get("/me")
+def get_my_leave(user: dict = Depends(current_user)):
+    user_id = user.get("sub")
+
+    if not user_id:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid user session"
+        )
+
+    conn = None
+    cursor = None
+
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+
+        # Find the employee linked to the logged-in UserID
+        cursor.execute("""
+            SELECT employee_id
+            FROM "EmployeeRecords"
+            WHERE "UserID" = %s
+        """, (user_id,))
+
+        employee = cursor.fetchone()
+
+        if not employee:
+            raise HTTPException(
+                status_code=404,
+                detail="Employee record not found"
+            )
+
+        employee_id = employee[0]
+
+        # Get only this employee's leave records
+        cursor.execute("""
+            SELECT
+                l.leave_id,
+                l.employee_id,
+                e.first_name || ' ' || e.last_name AS employee_name,
+                l.leave_type,
+                l.start_date,
+                l.end_date,
+                l.reason,
+                l.status
+            FROM "Leave" l
+            JOIN "EmployeeRecords" e
+                ON l.employee_id = e.employee_id
+            WHERE l.employee_id = %s
+            ORDER BY l.leave_id DESC
+        """, (employee_id,))
+
+        rows = cursor.fetchall()
+
+        columns = [
+            "leave_id",
+            "employee_id",
+            "employee_name",
+            "leave_type",
+            "start_date",
+            "end_date",
+            "reason",
+            "status"
+        ]
+
+        return [dict(zip(columns, row)) for row in rows]
+
+    except HTTPException:
+        raise
+
+    except Exception as e:
+        print("Error loading employee leave records:", e)
+
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to load employee leave records"
+        )
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if conn:
+            conn.close()
+
+
+# =========================================================
+# GET ALL LEAVE RECORDS
+# HR ONLY
+# =========================================================
 
 @router.get("/")
 def get_leaves(user: dict = Depends(require_hr)):
@@ -85,6 +181,11 @@ def get_leaves(user: dict = Depends(require_hr)):
         if conn:
             conn.close()
 
+
+# =========================================================
+# GET SINGLE LEAVE RECORD
+# HR ONLY
+# =========================================================
 
 @router.get("/{leave_id}")
 def get_leave(
@@ -153,6 +254,11 @@ def get_leave(
         if conn:
             conn.close()
 
+
+# =========================================================
+# CREATE LEAVE REQUEST
+# Employee submission
+# =========================================================
 
 @router.post("/")
 def create_leave(leave: LeaveCreate):
@@ -238,6 +344,11 @@ def create_leave(leave: LeaveCreate):
         if conn:
             conn.close()
 
+
+# =========================================================
+# UPDATE LEAVE
+# HR ADMIN ONLY
+# =========================================================
 
 @router.put("/{leave_id}")
 def update_leave(
@@ -330,6 +441,11 @@ def update_leave(
         if conn:
             conn.close()
 
+
+# =========================================================
+# DELETE LEAVE
+# HR ADMIN ONLY
+# =========================================================
 
 @router.delete("/{leave_id}")
 def delete_leave(
