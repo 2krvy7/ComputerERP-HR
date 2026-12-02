@@ -372,20 +372,8 @@ export default function EmployeeDashboard() {
     )} ${suffix}`;
   };
 
-  if (loading) {
-    return (
-      <div className="employee-loading">
-        Loading employee dashboard...
-      </div>
-    );
-  }
-
   if (!employee) {
-    return (
-      <div className="employee-loading">
-        Employee record not found.
-      </div>
-    );
+    return null;
   }
 
   return (
