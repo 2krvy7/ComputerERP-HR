@@ -32,20 +32,23 @@ class TimeInRequest(BaseModel):
 
 
 # =========================================================
-# AUTOMATIC ABSENCE
+# AUTOMATIC ABSENCE / ON LEAVE
 # =========================================================
 
 def mark_missing_days_absent(conn, cur):
     """
-    Automatically marks active employees as Absent for
-    every missing attendance date from their hire date
-    up to yesterday.
+    Automatically creates attendance records for active employees.
 
-    Existing attendance records are not changed.
-    Today's date is not automatically marked Absent.
-
-    Uses the existing database connection from the
-    attendance endpoint.
+    Rules:
+    - Approved leave takes priority over Absent.
+    - If an employee is on approved leave for a date,
+      the attendance status becomes "On Leave".
+    - Missing past dates without approved leave become "Absent".
+    - Today's date is only created automatically when the
+      employee is on approved leave.
+    - Existing attendance records are normally preserved.
+    - An automatically created Absent record can be changed
+      to On Leave if an approved leave is later added.
     """
 
     # Get current Philippine date
@@ -55,7 +58,8 @@ def mark_missing_days_absent(conn, cur):
 
     today = philippines_now.date()
 
-    # Only finalize dates before today.
+    # Only automatically mark missing dates as Absent
+    # through yesterday.
     yesterday = today - timedelta(days=1)
 
     # Get active employees who have already been hired.
@@ -67,7 +71,7 @@ def mark_missing_days_absent(conn, cur):
         WHERE employment_status = 'Active'
           AND hire_date IS NOT NULL
           AND hire_date <= %s
-    """, (yesterday,))
+    """, (today,))
 
     employees = cur.fetchall()
 
@@ -79,15 +83,54 @@ def mark_missing_days_absent(conn, cur):
         if isinstance(hire_date, datetime):
             hire_date = hire_date.date()
 
-        # Start checking from the employee's hire date.
+        # -------------------------------------------------
+        # GET APPROVED LEAVES FOR THIS EMPLOYEE
+        # -------------------------------------------------
+
+        cur.execute("""
+            SELECT
+                start_date,
+                end_date
+            FROM "Leave"
+            WHERE employee_id = %s
+              AND status = 'Approved'
+        """, (employee_id,))
+
+        approved_leaves = cur.fetchall()
+
+        # -------------------------------------------------
+        # CHECK DATES FROM HIRE DATE THROUGH TODAY
+        # -------------------------------------------------
+
         current_date = hire_date
 
-        # Check every date from hire date through yesterday.
-        while current_date <= yesterday:
+        while current_date <= today:
 
-            # Check whether an attendance record already exists.
+            # Check whether this date is covered
+            # by an approved leave.
+            on_approved_leave = False
+
+            for leave in approved_leaves:
+                leave_start = leave[0]
+                leave_end = leave[1]
+
+                if (
+                    leave_start <= current_date
+                    and current_date <= leave_end
+                ):
+                    on_approved_leave = True
+                    break
+
+            # -------------------------------------------------
+            # CHECK EXISTING ATTENDANCE
+            # -------------------------------------------------
+
             cur.execute("""
-                SELECT attendance_id
+                SELECT
+                    attendance_id,
+                    time_in,
+                    time_out,
+                    status
                 FROM "Attendance"
                 WHERE employee_id = %s
                   AND date = %s
@@ -99,24 +142,79 @@ def mark_missing_days_absent(conn, cur):
 
             existing_record = cur.fetchone()
 
-            # Only create Absent when there is no record.
-            if not existing_record:
-                cur.execute("""
-                    INSERT INTO "Attendance" (
+            # -------------------------------------------------
+            # APPROVED LEAVE
+            # -------------------------------------------------
+
+            if on_approved_leave:
+
+                if existing_record:
+
+                    attendance_id = existing_record[0]
+                    time_in = existing_record[1]
+                    time_out = existing_record[2]
+                    status = existing_record[3]
+
+                    # If the record was automatically marked
+                    # Absent and has no time in/out, change it
+                    # to On Leave.
+                    if (
+                        status == "Absent"
+                        and time_in is None
+                        and time_out is None
+                    ):
+                        cur.execute("""
+                            UPDATE "Attendance"
+                            SET status = 'On Leave'
+                            WHERE attendance_id = %s
+                        """, (attendance_id,))
+
+                else:
+
+                    # Create an On Leave record.
+                    cur.execute("""
+                        INSERT INTO "Attendance" (
+                            employee_id,
+                            date,
+                            time_in,
+                            time_out,
+                            status
+                        )
+                        VALUES (%s, %s, %s, %s, %s)
+                    """, (
                         employee_id,
-                        date,
-                        time_in,
-                        time_out,
-                        status
-                    )
-                    VALUES (%s, %s, %s, %s, %s)
-                """, (
-                    employee_id,
-                    current_date,
-                    None,
-                    None,
-                    "Absent"
-                ))
+                        current_date,
+                        None,
+                        None,
+                        "On Leave"
+                    ))
+
+            # -------------------------------------------------
+            # NORMAL ABSENCE
+            # -------------------------------------------------
+
+            elif current_date <= yesterday:
+
+                # Only create Absent if there is no
+                # attendance record.
+                if not existing_record:
+
+                    cur.execute("""
+                        INSERT INTO "Attendance" (
+                            employee_id,
+                            date,
+                            time_in,
+                            time_out,
+                            status
+                        )
+                        VALUES (%s, %s, %s, %s, %s)
+                    """, (
+                        employee_id,
+                        current_date,
+                        None,
+                        None,
+                        "Absent"
+                    ))
 
             # Move to the next date.
             current_date += timedelta(days=1)
@@ -135,11 +233,11 @@ def get_attendance(
     cur = conn.cursor()
 
     try:
-        # Automatically create missing attendance records
-        # from each employee's hire date up to yesterday.
+        # Automatically create/update attendance records
+        # based on approved leave and missing attendance.
         mark_missing_days_absent(conn, cur)
 
-        # Save any automatically created Absent records.
+        # Save automatically created/updated records.
         conn.commit()
 
         cur.execute("""
@@ -253,11 +351,7 @@ def get_attendance_record(
 # =========================================================
 # EMPLOYEE TIME IN
 # =========================================================
-# Kept unchanged for now because this endpoint is used
-# by the employee dashboard.
-#
-# We will secure employee identity separately after the
-# HR admin/staff restrictions are finished.
+# Kept available for the employee dashboard.
 # =========================================================
 
 @router.post("/time-in")
@@ -293,8 +387,36 @@ def employee_time_in(request: TimeInRequest):
             microsecond=0
         )
 
-        # Check if employee already has
-        # an attendance record today
+        # -------------------------------------------------
+        # CHECK APPROVED LEAVE
+        # -------------------------------------------------
+
+        cur.execute("""
+            SELECT leave_id
+            FROM "Leave"
+            WHERE employee_id = %s
+              AND status = 'Approved'
+              AND start_date <= %s
+              AND end_date >= %s
+            LIMIT 1
+        """, (
+            request.employee_id,
+            today,
+            today
+        ))
+
+        approved_leave = cur.fetchone()
+
+        if approved_leave:
+            raise HTTPException(
+                status_code=400,
+                detail="You are on approved leave today and cannot Time In."
+            )
+
+        # -------------------------------------------------
+        # CHECK EXISTING ATTENDANCE
+        # -------------------------------------------------
+
         cur.execute("""
             SELECT
                 attendance_id,
@@ -320,6 +442,14 @@ def employee_time_in(request: TimeInRequest):
                 raise HTTPException(
                     status_code=400,
                     detail="You have already timed in today."
+                )
+
+            # If the existing record is On Leave,
+            # do not allow Time In.
+            if existing_record[3] == "On Leave":
+                raise HTTPException(
+                    status_code=400,
+                    detail="You are on approved leave today and cannot Time In."
                 )
 
             # If a record exists but has no time in,
@@ -390,9 +520,6 @@ def employee_time_in(request: TimeInRequest):
 # =========================================================
 # EMPLOYEE TIME OUT
 # =========================================================
-# Kept unchanged for now because this endpoint is used
-# by the employee dashboard.
-# =========================================================
 
 @router.put("/time-out/{attendance_id}")
 def employee_time_out(attendance_id: int):
@@ -443,6 +570,13 @@ def employee_time_out(attendance_id: int):
             raise HTTPException(
                 status_code=400,
                 detail="You have already timed out today."
+            )
+
+        # Prevent Time Out on a leave record
+        if record[5] == "On Leave":
+            raise HTTPException(
+                status_code=400,
+                detail="You are on approved leave and cannot Time Out."
             )
 
         # Update Time Out

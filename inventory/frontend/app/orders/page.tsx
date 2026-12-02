@@ -47,6 +47,23 @@ type UpcomingStock = {
   WH_ID: number;
   Warehouse_Name: string;
   stock_status: string;
+  // Present when an active restock request already exists for this item + warehouse.
+  RR_ID?: number | null;
+  RequestStatus?: string | null;
+};
+
+type FinishedGoodHistory = {
+  Production_ID: number;
+  ProductionOrder_ID: number | null;
+  Item_Name: string;
+  SKU: string;
+  Warehouse_Name: string;
+  ProducedQuantity: number;
+  AcceptedQuantity: number | null;
+  LoggedBy: string | null;
+  LogDate: string | null;
+  Remarks: string | null;
+  LogID: number;
 };
 
 type PurchaseRequest = {
@@ -307,6 +324,65 @@ function ItemCell({ name, sku }: { name: string; sku: string }) {
 const availabilityTone = (s: string) =>
   s === "Ready to Release" ? "green" : s === "Transfer Required" ? "yellow" : "red";
 
+/* ---- Ordering: work waiting for Inventory first, finished work last ---- */
+type Stage = "action" | "progress" | "done";
+const stageRank: Record<Stage, number> = { action: 0, progress: 1, done: 2 };
+
+// Stable: inside each group the server's order (newest first) is kept.
+function sortByStage<T>(rows: T[], stageOf: (row: T) => Stage): T[] {
+  return rows
+    .map((row, index) => ({ row, index }))
+    .sort((a, b) => stageRank[stageOf(a.row)] - stageRank[stageOf(b.row)] || a.index - b.index)
+    .map((x) => x.row);
+}
+
+const salesStage = (o: SalesOrder): Stage =>
+  o.delivery_status === "received-customer" || o.status === "Completed" || o.status === "Cancelled"
+    ? "done"
+    : o.status === "Pending" || o.status === "Waiting for Stock" || o.status === "Preparing"
+      ? "action"
+      : "progress";
+
+const deliveryLabels: Record<string, [string, "yellow" | "blue" | "green"]> = {
+  "pending-sales": ["Waiting for release", "yellow"],
+  "released-inventory": ["Released by Inventory", "blue"],
+  "received-sales": ["Received by Sales", "blue"],
+  "received-customer": ["Delivered to customer", "green"],
+};
+
+function DeliveryBadge({ status }: { status?: string | null }) {
+  if (!status) return <span>-</span>;
+  const known = deliveryLabels[status];
+  return <Badge tone={known ? known[1] : "gray"}>{known ? known[0] : status}</Badge>;
+}
+
+function goodsReceivedStatus(r: GoodsReceived): {
+  label: string;
+  tone: "yellow" | "green" | "red";
+  stage: Stage;
+} {
+  if (r.InspectionStatus !== "Stock Confirmed")
+    return { label: "Awaiting inspection", tone: "yellow", stage: "action" };
+  const received = r.QuantityReceived ?? 0;
+  if (received === 0) return { label: "Rejected - no stock added", tone: "red", stage: "done" };
+  if (received < r.RequestedQuantity)
+    return { label: "Partial - stock added", tone: "yellow", stage: "done" };
+  return { label: "Stock confirmed", tone: "green", stage: "done" };
+}
+
+function readiness(r: MaterialRequest): {
+  label: string;
+  tone: "green" | "yellow" | "red";
+  rank: number;
+} {
+  const m = r.materials;
+  if (m.length > 0 && m.every((x) => x.availability_status === "Ready to Release"))
+    return { label: "Ready to Release", tone: "green", rank: 0 };
+  if (m.some((x) => x.availability_status === "Insufficient Stock"))
+    return { label: "Insufficient Stock", tone: "red", rank: 2 };
+  return { label: "Transfer Required", tone: "yellow", rank: 1 };
+}
+
 /* ------------------------------------------------------------------ */
 /* One inspection pop-up for Goods Received, Finished Goods and Returns */
 /* ------------------------------------------------------------------ */
@@ -541,6 +617,7 @@ export default function OrdersPage() {
   const materialReleases = useApiList<MaterialRelease>("/orders/material-releases", "Failed to load material release records.");
   const productionUpdates = useApiList<ProductionUpdate>("/orders/production-updates", "Failed to load Production Updates.");
   const finishedGoods = useApiList<FinishedGood>("/orders/finished-goods", "Failed to load Finished Goods.");
+  const finishedHistory = useApiList<FinishedGoodHistory>("/orders/finished-goods/history", "Failed to load Finished Goods history.");
   const salesOrders = useApiList<SalesOrder>("/orders/sales-orders", "Failed to load Sales Orders.");
   const salesReturns = useApiList<SalesReturn>("/orders/sales-returns", "Failed to load Sales Returns.");
   const returnWarehouses = useApiList<ReturnWarehouse>("/orders/return-warehouses", "Failed to load warehouses.");
@@ -553,6 +630,8 @@ export default function OrdersPage() {
   const [restockBusy, setRestockBusy] = useState(false);
 
   const [grTarget, setGrTarget] = useState<GoodsReceived | null>(null);
+  const [grView, setGrView] = useState<GoodsReceived | null>(null);
+  const [prepFilter, setPrepFilter] = useState<"all" | "action" | "progress" | "done">("all");
   const [fgTarget, setFgTarget] = useState<FinishedGood | null>(null);
   const [returnTarget, setReturnTarget] = useState<SalesReturn | null>(null);
   const [mrTarget, setMrTarget] = useState<MaterialRequest | null>(null);
@@ -578,6 +657,22 @@ export default function OrdersPage() {
     [salesOrders.data]
   );
   const soTarget = salesOrders.data.find((o) => o.order_id === soTargetId) ?? null;
+
+  // Needs action first, finished last (newest first inside each group).
+  const upcomingSorted = sortByStage(upcoming.data, (r) => (r.RR_ID != null ? "progress" : "action"));
+  const goodsSorted = sortByStage(goodsReceived.data, (r) => goodsReceivedStatus(r).stage);
+  const releasesSorted = sortByStage(materialReleases.data, (r) => (r.Status === "Received" ? "done" : "progress"));
+  const materialSorted = [...materialRequests.data].sort(
+    (a, b) => readiness(a).rank - readiness(b).rank || b.MR_ID - a.MR_ID
+  );
+  const prepSorted = sortByStage(preparingSales, salesStage);
+  const prepCounts = {
+    all: prepSorted.length,
+    action: prepSorted.filter((o) => salesStage(o) === "action").length,
+    progress: prepSorted.filter((o) => salesStage(o) === "progress").length,
+    done: prepSorted.filter((o) => salesStage(o) === "done").length,
+  };
+  const prepShown = prepFilter === "all" ? prepSorted : prepSorted.filter((o) => salesStage(o) === prepFilter);
 
   const pendingGoods = goodsReceived.data.filter((r) => r.InspectionStatus !== "Stock Confirmed").length;
 
@@ -654,7 +749,7 @@ export default function OrdersPage() {
     });
     notify("Finished Goods inspection confirmed.");
     setFgTarget(null);
-    await Promise.all([finishedGoods.reload(), upcoming.reload()]);
+    await Promise.all([finishedGoods.reload(), finishedHistory.reload(), upcoming.reload()]);
   }
 
   async function confirmReturn(record: SalesReturn, v: InspectionValues) {
@@ -715,11 +810,14 @@ export default function OrdersPage() {
     {
       header: "Action",
       action: true,
-      cell: (r) => (
-        <button type="button" className={btnPrimary} onClick={() => openRestock(r)}>
-          Request
-        </button>
-      ),
+      cell: (r) =>
+        r.RR_ID != null ? (
+          <Badge tone="blue">Request sent</Badge>
+        ) : (
+          <button type="button" className={btnPrimary} onClick={() => openRestock(r)}>
+            Request
+          </button>
+        ),
     },
   ];
 
@@ -757,12 +855,16 @@ export default function OrdersPage() {
     { header: "Received", cell: (r) => r.QuantityReceived ?? "-" },
     { header: "Condition", cell: (r) => r.ItemCondition ?? "-" },
     { header: "Received Date", cell: (r) => date(r.ReceivedDate) },
-    { header: "Status", cell: (r) => <Badge tone={r.InspectionStatus === "Stock Confirmed" ? "green" : "yellow"}>{r.InspectionStatus}</Badge> },
+    { header: "Status", cell: (r) => { const st = goodsReceivedStatus(r); return <Badge tone={st.tone}>{st.label}</Badge>; } },
     {
       header: "Action",
       action: true,
       cell: (r) =>
-        r.InspectionStatus === "Stock Confirmed" ? null : (
+        r.InspectionStatus === "Stock Confirmed" ? (
+          <button type="button" className={btnSecondary} onClick={() => setGrView(r)}>
+            View
+          </button>
+        ) : (
           <button type="button" className={btnPrimary} onClick={() => setGrTarget(r)}>
             Inspect
           </button>
@@ -774,7 +876,7 @@ export default function OrdersPage() {
     { header: "Request", primary: true, cell: (r) => <span className="font-semibold">Material Request #{r.MR_ID}<Sub>Production Order #{r.productionID}</Sub></span> },
     { header: "Materials", cell: (r) => r.materials.length },
     { header: "Required Date", cell: (r) => date(r.RequiredDate) },
-    { header: "Status", cell: (r) => <Badge tone="yellow">{r.Status}</Badge> },
+    { header: "Readiness", cell: (r) => { const rd = readiness(r); return <Badge tone={rd.tone}>{rd.label}</Badge>; } },
     {
       header: "Action",
       action: true,
@@ -837,6 +939,7 @@ export default function OrdersPage() {
     { header: "Items", cell: (r) => r.items.length },
     { header: "Total", cell: (r) => peso(r.total_amount) },
     { header: "Status", cell: (r) => <Badge tone={r.status === "Pending" ? "yellow" : r.status === "Waiting for Stock" ? "yellow" : r.status === "Released to Sales" || r.status === "Completed" ? "green" : "blue"}>{r.status}</Badge> },
+    { header: "Delivery", cell: (r) => <DeliveryBadge status={r.delivery_status} /> },
     {
       header: "Action",
       action: true,
@@ -866,6 +969,18 @@ export default function OrdersPage() {
     },
   ];
 
+  const fgHistoryCols: Column<FinishedGoodHistory>[] = [
+    { header: "Product", primary: true, cell: (r) => <ItemCell name={r.Item_Name} sku={r.SKU} /> },
+    { header: "Production", cell: (r) => `#${r.Production_ID}` },
+    { header: "Warehouse", cell: (r) => r.Warehouse_Name },
+    { header: "Produced", cell: (r) => r.ProducedQuantity },
+    { header: "Accepted", cell: (r) => <span className="font-semibold text-green-700">{r.AcceptedQuantity ?? 0}</span> },
+    { header: "Not added", cell: (r) => <span className="font-semibold text-red-700">{Math.max(0, r.ProducedQuantity - (r.AcceptedQuantity ?? 0))}</span> },
+    { header: "Inspected By", cell: (r) => r.LoggedBy || "-" },
+    { header: "Date", cell: (r) => dateTime(r.LogDate) },
+    { header: "Remarks", wide: true, cell: (r) => r.Remarks || "-" },
+  ];
+
   const historyCols: Column<SalesReturnHistory>[] = [
     { header: "Item", primary: true, cell: (r) => <span className="font-semibold">{r.Item_Name}<Sub>Return #{r.Return_ID} · {r.SKU}</Sub></span> },
     { header: "Invoice", cell: (r) => `#${r.invoice_id}` },
@@ -883,7 +998,7 @@ export default function OrdersPage() {
   let content: ReactNode = null;
   switch (section) {
     case "Upcoming Requests":
-      content = <DataList rows={upcoming.data} columns={upcomingCols} rowKey={(r) => r.STOCK_ID} loading={upcoming.loading} error={upcoming.error} emptyText="No low-stock or approaching-reorder items." />;
+      content = <DataList rows={upcomingSorted} columns={upcomingCols} rowKey={(r) => r.STOCK_ID} loading={upcoming.loading} error={upcoming.error} emptyText="No low-stock or approaching-reorder items." />;
       break;
     case "Incoming Requests":
       content = <DataList rows={rawIncoming} columns={incomingCols} rowKey={(r) => r.RR_ID} loading={incoming.loading} error={incoming.error} emptyText="No incoming Raw Material requests." />;
@@ -895,25 +1010,61 @@ export default function OrdersPage() {
       content = <DataList rows={purchaseOrders.data} columns={poCols} rowKey={(r) => r.PO_ID} loading={purchaseOrders.loading} error={purchaseOrders.error} emptyText="No purchase orders." />;
       break;
     case "Goods Received":
-      content = <DataList rows={goodsReceived.data} columns={grCols} rowKey={(r) => r.GR_ID} loading={goodsReceived.loading} error={goodsReceived.error} emptyText="No goods received records." />;
+      content = <DataList rows={goodsSorted} columns={grCols} rowKey={(r) => r.GR_ID} loading={goodsReceived.loading} error={goodsReceived.error} emptyText="No goods received records." />;
       break;
     case "Material Requests":
-      content = <DataList rows={materialRequests.data} columns={mrCols} rowKey={(r) => r.MR_ID} loading={materialRequests.loading} error={materialRequests.error} emptyText="No pending material requests." />;
+      content = <DataList rows={materialSorted} columns={mrCols} rowKey={(r) => r.MR_ID} loading={materialRequests.loading} error={materialRequests.error} emptyText="No pending material requests." />;
       break;
     case "Material Release":
-      content = <DataList rows={materialReleases.data} columns={releaseCols} rowKey={(r) => r.MR_ID} loading={materialReleases.loading} error={materialReleases.error} emptyText="No released material requests." />;
+      content = <DataList rows={releasesSorted} columns={releaseCols} rowKey={(r) => r.MR_ID} loading={materialReleases.loading} error={materialReleases.error} emptyText="No released material requests." />;
       break;
     case "Production Updates":
       content = <DataList rows={productionUpdates.data} columns={puCols} rowKey={(r) => r.Production_ID} loading={productionUpdates.loading} error={productionUpdates.error} emptyText="No production records." />;
       break;
     case "Finished Goods Received":
-      content = <DataList rows={finishedGoods.data} columns={fgCols} rowKey={(r) => r.Production_ID} loading={finishedGoods.loading} error={finishedGoods.error} emptyText="No completed Finished Goods waiting for inspection." />;
+      content = (
+        <div className="space-y-8">
+          <DataList rows={finishedGoods.data} columns={fgCols} rowKey={(r) => r.Production_ID} loading={finishedGoods.loading} error={finishedGoods.error} emptyText="No completed Finished Goods waiting for inspection." />
+          <div>
+            <h3 className="mb-3 text-base font-bold text-[#1F3338]">Inspection history</h3>
+            <DataList rows={finishedHistory.data} columns={fgHistoryCols} rowKey={(r) => r.LogID} loading={finishedHistory.loading} error={finishedHistory.error} emptyText="No completed inspections yet." />
+          </div>
+        </div>
+      );
       break;
     case "Sales Orders":
       content = <DataList rows={pendingSales} columns={soCols} rowKey={(r) => r.order_id} loading={salesOrders.loading} error={salesOrders.error} emptyText="No pending Sales Orders." />;
       break;
     case "Preparing Orders":
-      content = <DataList rows={preparingSales} columns={soCols} rowKey={(r) => r.order_id} loading={salesOrders.loading} error={salesOrders.error} emptyText="No orders to prepare." />;
+      content = (
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                ["all", "All"],
+                ["action", "Needs action"],
+                ["progress", "In progress"],
+                ["done", "Done"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={prepFilter === key}
+                onClick={() => setPrepFilter(key)}
+                className={`min-h-[40px] rounded-full border px-4 text-sm font-semibold transition-colors ${
+                  prepFilter === key
+                    ? "border-[#365f68] bg-[#365f68] text-white"
+                    : "border-[#B9CDD2] bg-white text-[#2B4D55] hover:bg-[#F2F7F8]"
+                }`}
+              >
+                {label} <span className="ml-1 opacity-80">{prepCounts[key]}</span>
+              </button>
+            ))}
+          </div>
+          <DataList key={prepFilter} rows={prepShown} columns={soCols} rowKey={(r) => r.order_id} loading={salesOrders.loading} error={salesOrders.error} emptyText="No orders in this group." />
+        </div>
+      );
       break;
     case "Sales Returns":
       content = (
@@ -1055,6 +1206,28 @@ export default function OrdersPage() {
           onSubmit={(v) => confirmGoodsReceived(grTarget, v)}
           onClose={() => setGrTarget(null)}
         />
+      )}
+
+      {grView && (
+        <Modal
+          title={`GR #${grView.GR_ID}`}
+          subtitle={`${grView.SupplierName} · PO #${grView.PO_ID}`}
+          onClose={() => setGrView(null)}
+          footer={<button type="button" className={btnSecondary} onClick={() => setGrView(null)}>Close</button>}
+        >
+          <div className="grid grid-cols-2 gap-4 rounded-xl bg-[#F2F7F8] p-4 sm:grid-cols-3">
+            <Info label="Requested">{grView.RequestedQuantity}</Info>
+            <Info label="Accepted">{grView.QuantityReceived ?? "-"}</Info>
+            <Info label="Condition">{grView.ItemCondition ?? "-"}</Info>
+            <Info label="Inspected by">{grView.ReceivedBy ?? "-"}</Info>
+            <Info label="Date">{dateTime(grView.ReceivedDate)}</Info>
+            <Info label="Status">{goodsReceivedStatus(grView).label}</Info>
+          </div>
+          <div className="mt-4">
+            <p className="text-[13px] font-medium text-[#4A656B]">Remarks</p>
+            <p className="mt-1 text-sm text-[#1F3338]">{grView.Remarks || "No remarks."}</p>
+          </div>
+        </Modal>
       )}
 
       {fgTarget && (

@@ -1,9 +1,27 @@
-
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import DashboardLayout from "../../components/dashboardlayout";
+import DashboardLayout from "@/components/dashboardlayout";
 import { apiFetch } from "@/lib/api";
+import {
+  Badge,
+  ConfirmDialog,
+  DataList,
+  Field,
+  FormError,
+  ItemCell,
+  Modal,
+  Toast,
+  btnDanger,
+  btnPrimary,
+  btnSecondary,
+  errorDetail,
+  inputCls,
+  peso,
+  useApiList,
+  useToast,
+  type Column,
+} from "@/components/erp-ui";
 
 interface Item {
   IM_ID: number;
@@ -30,93 +48,79 @@ const initialFormData = {
   status: "Active",
 };
 
-export default function ItemsPage() {
-  const [items, setItems] = useState<Item[]>([]);
+type TypeFilter = "All" | "Raw" | "Finished";
+const typeLabels: Record<TypeFilter, string> = {
+  All: "All Items",
+  Raw: "Raw Materials",
+  Finished: "Finished Goods",
+};
 
-  // Search and Item Type Filters
+type ConfirmState = {
+  title: string;
+  message: string;
+  onConfirm: () => Promise<void>;
+} | null;
+
+export default function ItemsPage() {
+  const items = useApiList<Item>(
+    "/item_master/",
+    "Unable to load items. Please check your backend."
+  );
+  const { toast, notify } = useToast();
+
+  // Search + type filter (the Dashboard links here with ?type=Raw or ?type=Finished)
   const [searchTerm, setSearchTerm] = useState("");
-  const [selectedType, setSelectedType] = useState<
-    "All" | "Raw" | "Finished"
-  >("All");
+  const [selectedType, setSelectedType] = useState<TypeFilter>("All");
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const type = params.get("type");
-
-    if (type === "Raw" || type === "Finished") {
-      setSelectedType(type);
-    } else {
-      setSelectedType("All");
-    }
+    const type = new URLSearchParams(window.location.search).get("type");
+    setSelectedType(type === "Raw" || type === "Finished" ? type : "All");
   }, []);
 
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  // Form states
+  // Add / edit pop-up
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [formData, setFormData] = useState(initialFormData);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
 
-  // Filter items by search and selected type
-  const filteredItems = items.filter((item) => {
-    const matchesSearch = [
-      item.SKU,
-      item.Item_Name,
-      item.Category,
-      item.Brand,
-    ]
+  const [confirm, setConfirm] = useState<ConfirmState>(null);
+
+  // Active items first; inactive ones go down. Newest first inside each group.
+  const sorted = [...items.data].sort(
+    (a, b) =>
+      Number((a.status ?? "Active") !== "Active") - Number((b.status ?? "Active") !== "Active") ||
+      b.IM_ID - a.IM_ID
+  );
+
+  const search = searchTerm.trim().toLowerCase();
+  const filtered = sorted.filter((item) => {
+    const matchesSearch = [item.SKU, item.Item_Name, item.Category, item.Brand]
       .join(" ")
       .toLowerCase()
-      .includes(searchTerm.toLowerCase());
-
-    const matchesType =
-      selectedType === "All" || item.ItemType === selectedType;
-
-    return matchesSearch && matchesType;
+      .includes(search);
+    return matchesSearch && (selectedType === "All" || item.ItemType === selectedType);
   });
 
-  // Fetch items
-  useEffect(() => {
-    const fetchItems = async () => {
-      try {
-        const response = await apiFetch("/item_master/");
-
-        if (!response.ok) {
-          throw new Error("Failed to fetch items");
-        }
-
-        const data: Item[] = await response.json();
-        setItems(data);
-      } catch {
-        setError("Unable to load items. Please check your backend.");
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchItems();
-  }, []);
-
-  // Open Add Item form
-  const handleOpenAddForm = () => {
-    setEditingId(null);
-
-    setFormData({
-      ...initialFormData,
-      item_type: selectedType === "All" ? "" : selectedType,
-    });
-
-    setFormError("");
-    setShowForm(true);
+  const counts: Record<TypeFilter, number> = {
+    All: items.data.length,
+    Raw: items.data.filter((i) => i.ItemType === "Raw").length,
+    Finished: items.data.filter((i) => i.ItemType === "Finished").length,
   };
 
-  // Edit selected item
-  const handleEditClick = (item: Item) => {
-    setEditingId(item.IM_ID);
+  // Suggestions so category / brand are typed the same way every time
+  const categories = [...new Set(items.data.map((i) => i.Category).filter(Boolean))] as string[];
+  const brands = [...new Set(items.data.map((i) => i.Brand).filter(Boolean))] as string[];
 
+  function openAdd() {
+    setEditingId(null);
+    setFormData({ ...initialFormData, item_type: selectedType === "All" ? "" : selectedType });
+    setFormError("");
+    setShowForm(true);
+  }
+
+  function openEdit(item: Item) {
+    setEditingId(item.IM_ID);
     setFormData({
       sku: item.SKU,
       item_name: item.Item_Name,
@@ -128,492 +132,250 @@ export default function ItemsPage() {
       price: item.Price === null ? "" : String(item.Price),
       status: item.status ?? "Active",
     });
-
     setFormError("");
     setShowForm(true);
-  };
+  }
 
-  // Cancel form
-  const handleCancel = () => {
+  function closeForm() {
     setShowForm(false);
     setEditingId(null);
     setFormData(initialFormData);
     setFormError("");
-  };
+  }
 
-  // Add or Update Item
-  const handleSaveItem = async (e: FormEvent<HTMLFormElement>) => {
+  async function saveItem(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-
     setSaving(true);
     setFormError("");
-
     const isEditing = editingId !== null;
 
     try {
-      const response = await apiFetch(
-        isEditing
-          ? `/item_master/${editingId}`
-          : "/item_master/",
-        {
-          method: isEditing ? "PATCH" : "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            ...formData,
-            price:
-              formData.price === "" ? null : Number(formData.price),
-            item_type: formData.item_type || null,
-          }),
-        }
-      );
+      const response = await apiFetch(isEditing ? `/item_master/${editingId}` : "/item_master/", {
+        method: isEditing ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...formData,
+          price: formData.price === "" ? null : Number(formData.price),
+          item_type: formData.item_type || null,
+        }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(errorDetail(data, "Unable to save item."));
 
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.detail || "Unable to save item.");
-      }
-
-      if (isEditing) {
-        setItems((prevItems) =>
-          prevItems.map((item) =>
-            item.IM_ID === editingId ? data : item
-          )
-        );
-      } else {
-        setItems((prevItems) => [...prevItems, data]);
-      }
-
-      setFormData(initialFormData);
-      setEditingId(null);
-      setShowForm(false);
-      setFormError("");
+      notify(isEditing ? "Item updated." : "Item added.");
+      closeForm();
+      await items.reload();
     } catch (err) {
-      setFormError(
-        err instanceof Error
-          ? err.message
-          : "Unable to save item."
-      );
+      setFormError(err instanceof Error ? err.message : "Unable to save item.");
     } finally {
       setSaving(false);
     }
-  };
+  }
 
-  // Delete Item
-  const handleDeleteItem = async (id: number) => {
-    const confirmed = window.confirm(
-      "Are you sure you want to delete this item?"
-    );
-
-    if (!confirmed) return;
-
-    try {
-      const response = await apiFetch(
-        `/item_master/${id}`,
-        {
-          method: "DELETE",
+  function askDelete(item: Item) {
+    setConfirm({
+      title: `Delete ${item.Item_Name}?`,
+      message:
+        "This cannot be undone. An item that already has stock or order history cannot be deleted. Set its status to Inactive instead.",
+      onConfirm: async () => {
+        const response = await apiFetch(`/item_master/${item.IM_ID}`, { method: "DELETE" });
+        if (!response.ok) {
+          const data = await response.json().catch(() => null);
+          throw new Error(errorDetail(data, "Failed to delete item."));
         }
-      );
+        notify("Item deleted.");
+        setConfirm(null);
+        await items.reload();
+      },
+    });
+  }
 
-      if (!response.ok) {
-        const data = await response.json();
-        throw new Error(data.detail || "Failed to delete item.");
-      }
-
-      setItems((prevItems) =>
-        prevItems.filter((item) => item.IM_ID !== id)
-      );
-    } catch (err) {
-      alert(
-        err instanceof Error
-          ? err.message
-          : "Unable to delete item."
-      );
-    }
-  };
-
-  return (
-    <DashboardLayout
-      title="Item Master"
-      description="Manage your raw materials and finished goods."
-    >
-      {/* Page Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-lg font-bold text-[#1F3338]">
-            Item List
-          </h2>
-
-          <p className="mt-1 text-sm text-[#587176]">
-            View and manage your inventory items.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={handleOpenAddForm}
-          className="rounded-xl bg-[#35636B] px-5 py-3 text-sm font-semibold text-white hover:bg-[#527982]"
-        >
-          + Add Item
-        </button>
-      </div>
-
-      {/* Add / Edit Form */}
-      {showForm && (
-  <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm">
-    <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-[#DCE7EA] bg-white shadow-2xl">
-      <form
-        onSubmit={handleSaveItem}
-        className="p-6 sm:p-8"
-      >
-        {/* Modal Header */}
-        <div className="mb-6 flex items-center justify-between border-b border-[#DCE7EA] pb-4">
-          <div>
-            <h3 className="text-xl font-bold text-[#1F3338]">
-              {editingId !== null ? "Edit Item" : "Add New Item"}
-            </h3>
-            <p className="mt-1 text-sm text-[#587176]">
-              Enter the item information below.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleCancel}
-            className="rounded-lg p-2 text-[#587176] transition-colors hover:bg-[#F2F7F8] hover:text-[#1F3338]"
-            aria-label="Close form"
-          >
-            ✕
+  const columns: Column<Item>[] = [
+    { header: "Item", primary: true, cell: (r) => <ItemCell name={r.Item_Name} sku={r.SKU} /> },
+    {
+      header: "Actions",
+      action: true,
+      cell: (r) => (
+        <div className="flex gap-2 [&>button]:flex-1 md:[&>button]:flex-none">
+          <button type="button" className={btnSecondary} onClick={() => openEdit(r)}>
+            Edit
+          </button>
+          <button type="button" className={btnDanger} onClick={() => askDelete(r)}>
+            Delete
           </button>
         </div>
+      ),
+    },
+    {
+      header: "Type",
+      cell: (r) =>
+        r.ItemType ? (
+          <Badge tone={r.ItemType === "Raw" ? "blue" : "green"}>
+            {r.ItemType === "Raw" ? "Raw Material" : r.ItemType === "Finished" ? "Finished Good" : r.ItemType}
+          </Badge>
+        ) : (
+          "-"
+        ),
+    },
+    { header: "Category", cell: (r) => r.Category || "-" },
+    { header: "Brand", cell: (r) => r.Brand || "-" },
+    { header: "Unit", cell: (r) => r.unit_of_measure || "-" },
+    { header: "Price", cell: (r) => (r.Price == null ? "-" : peso(r.Price)) },
+    {
+      header: "Status",
+      cell: (r) => <Badge tone={(r.status ?? "Active") === "Active" ? "green" : "gray"}>{r.status || "Active"}</Badge>,
+    },
+  ];
 
-          {formError && (
-            <p className="mb-4 text-sm text-red-600">
-              {formError}
-            </p>
-          )}
+  const set = (field: keyof typeof initialFormData) => (value: string) =>
+    setFormData((previous) => ({ ...previous, [field]: value }));
 
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {/* SKU */}
-            <div>
-              <label className="mb-2 block text-sm font-semibold text-[#1F3338]">
-                SKU *
-              </label>
-              <input
-                type="text"
-                placeholder="Enter SKU"
-                value={formData.sku}
-                onChange={(e) =>
-                  setFormData({
-                    ...formData,
-                    sku: e.target.value,
-                  })
-                }
-                className="w-full rounded-lg border border-[#B8CDD1] bg-white p-3 text-sm text-[#1F3338] placeholder:text-[#587176] outline-none focus:border-[#35636B] focus:ring-1 focus:ring-[#35636B]"
-                required
-              />
-            </div>
+  return (
+    <DashboardLayout title="Item Master" description="">
+      <div className="flex h-full min-h-0 flex-col gap-3">
+        {/* Toolbar: search + add on one row, filters under it */}
+        <div className="shrink-0 space-y-3">
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <input
+              type="search"
+              aria-label="Search items"
+              placeholder="Search by SKU, item name, category or brand..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className={`${inputCls} sm:flex-1`}
+            />
+            <button type="button" className={btnPrimary} onClick={openAdd}>
+              + Add Item
+            </button>
+          </div>
 
-            {/* Item Name */}
-            <div>
-              <label className="mb-2 block text-sm font-semibold text-[#1F3338]">
-                Item Name *
-              </label>
-              <input
-                type="text"
-                placeholder="Enter item name"
-                value={formData.item_name}
-                onChange={(e) =>
-                  setFormData({
-                    ...formData,
-                    item_name: e.target.value,
-                  })
-                }
-                className="w-full rounded-lg border border-[#B8CDD1] bg-white p-3 text-sm text-[#1F3338] placeholder:text-[#587176] outline-none focus:border-[#35636B] focus:ring-1 focus:ring-[#35636B]"
-                required
-              />
-            </div>
-
-            {/* Description */}
-            <div>
-              <label className="mb-2 block text-sm font-semibold text-[#1F3338]">
-                Description
-              </label>
-              <input
-                type="text"
-                placeholder="Enter description"
-                value={formData.description}
-                onChange={(e) =>
-                  setFormData({
-                    ...formData,
-                    description: e.target.value,
-                  })
-                }
-                className="w-full rounded-lg border border-[#B8CDD1] bg-white p-3 text-sm text-[#1F3338] placeholder:text-[#587176] outline-none focus:border-[#35636B] focus:ring-1 focus:ring-[#35636B]"
-              />
-            </div>
-
-            {/* Category */}
-            <div>
-              <label className="mb-2 block text-sm font-semibold text-[#1F3338]">
-                Category
-              </label>
-              <input
-                type="text"
-                placeholder="Enter category"
-                value={formData.category}
-                onChange={(e) =>
-                  setFormData({
-                    ...formData,
-                    category: e.target.value,
-                  })
-                }
-                className="w-full rounded-lg border border-[#B8CDD1] bg-white p-3 text-sm text-[#1F3338] placeholder:text-[#587176] outline-none focus:border-[#35636B] focus:ring-1 focus:ring-[#35636B]"
-              />
-            </div>
-
-            {/* Brand */}
-            <div>
-              <label className="mb-2 block text-sm font-semibold text-[#1F3338]">
-                Brand
-              </label>
-              <input
-                type="text"
-                placeholder="Enter brand"
-                value={formData.brand}
-                onChange={(e) =>
-                  setFormData({
-                    ...formData,
-                    brand: e.target.value,
-                  })
-                }
-                className="w-full rounded-lg border border-[#B8CDD1] bg-white p-3 text-sm text-[#1F3338] placeholder:text-[#587176] outline-none focus:border-[#35636B] focus:ring-1 focus:ring-[#35636B]"
-              />
-            </div>
-
-            {/* Item Type */}
-            <div>
-              <label className="mb-2 block text-sm font-semibold text-[#1F3338]">
-                Item Type
-              </label>
-              <select
-                className="w-full rounded-lg border border-[#B8CDD1] bg-white p-3 text-sm text-[#1F3338] outline-none focus:border-[#35636B] focus:ring-1 focus:ring-[#35636B]"
-                value={formData.item_type}
-                onChange={(e) =>
-                  setFormData({
-                    ...formData,
-                    item_type: e.target.value,
-                  })
-                }
+          <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+            {(Object.keys(typeLabels) as TypeFilter[]).map((type) => (
+              <button
+                key={type}
+                type="button"
+                aria-pressed={selectedType === type}
+                onClick={() => setSelectedType(type)}
+                className={`min-h-[44px] shrink-0 whitespace-nowrap rounded-full border px-5 text-sm font-semibold transition-colors ${
+                  selectedType === type
+                    ? "border-[#365f68] bg-[#365f68] text-white"
+                    : "border-[#B9CDD2] bg-white text-[#2B4D55] hover:bg-[#F2F7F8]"
+                }`}
               >
+                {typeLabels[type]} <span className="ml-1 opacity-80">{counts[type]}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* List (paging resets whenever the search or filter changes) */}
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <DataList
+            key={`${selectedType}|${search}`}
+            rows={filtered}
+            columns={columns}
+            rowKey={(r) => r.IM_ID}
+            loading={items.loading}
+            error={items.error}
+            emptyText="No items found."
+          />
+        </div>
+      </div>
+
+      {/* Add / edit pop-up */}
+      {showForm && (
+        <Modal
+          title={editingId !== null ? "Edit Item" : "Add New Item"}
+          subtitle={editingId !== null ? `Item ID #${editingId}` : "Enter the item information below."}
+          onClose={closeForm}
+          footer={
+            <>
+              <button type="button" className={btnSecondary} onClick={closeForm}>
+                Cancel
+              </button>
+              {/* Submits the form below, so the browser's required-field checks still run */}
+              <button type="submit" form="item-form" className={btnPrimary} disabled={saving}>
+                {saving ? "Saving..." : editingId !== null ? "Update Item" : "Save Item"}
+              </button>
+            </>
+          }
+        >
+          <form id="item-form" onSubmit={saveItem} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field label="SKU *">
+              <input type="text" required placeholder="Enter SKU" value={formData.sku} onChange={(e) => set("sku")(e.target.value)} className={inputCls} />
+            </Field>
+
+            <Field label="Item name *">
+              <input type="text" required placeholder="Enter item name" value={formData.item_name} onChange={(e) => set("item_name")(e.target.value)} className={inputCls} />
+            </Field>
+
+            <div className="sm:col-span-2">
+              <Field label="Description">
+                <input type="text" placeholder="Enter description" value={formData.description} onChange={(e) => set("description")(e.target.value)} className={inputCls} />
+              </Field>
+            </div>
+
+            <Field label="Category">
+              <input type="text" list="item-categories" placeholder="Enter category" value={formData.category} onChange={(e) => set("category")(e.target.value)} className={inputCls} />
+              <datalist id="item-categories">
+                {categories.map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
+            </Field>
+
+            <Field label="Brand">
+              <input type="text" list="item-brands" placeholder="Enter brand" value={formData.brand} onChange={(e) => set("brand")(e.target.value)} className={inputCls} />
+              <datalist id="item-brands">
+                {brands.map((b) => (
+                  <option key={b} value={b} />
+                ))}
+              </datalist>
+            </Field>
+
+            <Field label="Item type">
+              <select value={formData.item_type} onChange={(e) => set("item_type")(e.target.value)} className={inputCls}>
                 <option value="">Select item type</option>
                 <option value="Raw">Raw</option>
                 <option value="Finished">Finished</option>
               </select>
-            </div>
+            </Field>
 
-            {/* Unit */}
-            <div>
-              <label className="mb-2 block text-sm font-semibold text-[#1F3338]">
-                Unit of Measure
-              </label>
-              <input
-                type="text"
-                placeholder="e.g. pcs, box, unit"
-                value={formData.unit_of_measure}
-                onChange={(e) =>
-                  setFormData({
-                    ...formData,
-                    unit_of_measure: e.target.value,
-                  })
-                }
-                className="w-full rounded-lg border border-[#B8CDD1] bg-white p-3 text-sm text-[#1F3338] placeholder:text-[#587176] outline-none focus:border-[#35636B] focus:ring-1 focus:ring-[#35636B]"
-              />
-            </div>
+            <Field label="Unit of measure">
+              <input type="text" placeholder="e.g. pcs, box, unit" value={formData.unit_of_measure} onChange={(e) => set("unit_of_measure")(e.target.value)} className={inputCls} />
+            </Field>
 
-            {/* Price */}
-            <div>
-              <label className="mb-2 block text-sm font-semibold text-[#1F3338]">
-                Price
-              </label>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder="Enter price"
-                value={formData.price}
-                onChange={(e) =>
-                  setFormData({
-                    ...formData,
-                    price: e.target.value,
-                  })
-                }
-                className="w-full rounded-lg border border-[#B8CDD1] bg-white p-3 text-sm text-[#1F3338] placeholder:text-[#587176] outline-none focus:border-[#35636B] focus:ring-1 focus:ring-[#35636B]"
-              />
-            </div>
+            <Field label="Price">
+              <input type="number" inputMode="decimal" min="0" step="0.01" placeholder="Enter price" value={formData.price} onChange={(e) => set("price")(e.target.value)} className={inputCls} />
+            </Field>
 
-            {/* Status */}
-            <div>
-              <label className="mb-2 block text-sm font-semibold text-[#1F3338]">
-                Status
-              </label>
-              <select
-                className="w-full rounded-lg border border-[#B8CDD1] bg-white p-3 text-sm text-[#1F3338] outline-none focus:border-[#35636B] focus:ring-1 focus:ring-[#35636B]"
-                value={formData.status}
-                onChange={(e) =>
-                  setFormData({
-                    ...formData,
-                    status: e.target.value,
-                  })
-                }
-              >
+            <Field label="Status">
+              <select value={formData.status} onChange={(e) => set("status")(e.target.value)} className={inputCls}>
                 <option value="Active">Active</option>
                 <option value="Inactive">Inactive</option>
               </select>
-            </div>
-          </div>
+            </Field>
 
-          {/* Form Buttons */}
-          <div className="mt-6 flex justify-end gap-3">
-            <button
-              type="button"
-              onClick={handleCancel}
-              className="rounded-lg border border-[#DCE7EA] px-5 py-2 text-sm font-semibold text-[#587176]"
-            >
-              Cancel
-            </button>
+            {formError && (
+              <div className="sm:col-span-2">
+                <FormError>{formError}</FormError>
+              </div>
+            )}
+          </form>
+        </Modal>
+      )}
 
-            <button
-              type="submit"
-              disabled={saving}
-              className={`rounded-lg bg-[#35636B] px-5 py-2 text-sm font-semibold text-white ${
-                saving
-                  ? "cursor-not-allowed opacity-50"
-                  : "hover:bg-[#527982]"
-              }`}
-            >
-              {saving
-                ? "Saving..."
-                : editingId !== null
-                  ? "Update Item"
-                  : "Save Item"}
-            </button>
-          </div>
-        </form>
-    </div>
-  </div>
-)}
-
-      {/* Search */}
-      <div className="mt-6">
-        <input
-          type="text"
-          placeholder="Search by SKU, item name, category, or brand..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          className="w-full rounded-lg border border-[#DCE7EA] bg-white p-3 text-sm outline-none focus:border-[#35636B]"
+      {confirm && (
+        <ConfirmDialog
+          title={confirm.title}
+          message={confirm.message}
+          confirmLabel="Delete item"
+          onConfirm={confirm.onConfirm}
+          onCancel={() => setConfirm(null)}
         />
-      </div>
+      )}
 
-      {/* Item Type Filters */}
-      <div className="mt-6 flex flex-wrap gap-2">
-        {(["All", "Raw", "Finished"] as const).map((type) => (
-          <button
-            key={type}
-            type="button"
-            onClick={() => setSelectedType(type)}
-            className={`rounded-xl px-5 py-2.5 text-sm font-semibold transition-colors ${
-              selectedType === type
-                ? "bg-[#35636B] text-white"
-                : "border border-[#DCE7EA] bg-white text-[#587176] hover:bg-[#F2F7F8]"
-            }`}
-          >
-            {type === "All"
-              ? "All Items"
-              : type === "Raw"
-                ? "Raw Materials"
-                : "Finished Goods"}
-          </button>
-        ))}
-      </div>
-
-      {/* Item Table */}
-      <div className="mt-6 overflow-x-auto rounded-2xl border border-[#DCE7EA] bg-white">
-        {loading ? (
-          <p className="p-6 text-sm text-[#587176]">
-            Loading items...
-          </p>
-        ) : error ? (
-          <p className="p-6 text-sm text-red-600">{error}</p>
-        ) : (
-          <table className="w-full text-left text-sm">
-            <thead className="bg-[#E5F0F1] text-[#1F3338]">
-              <tr>
-                <th className="p-4 font-bold text-[#1F3338]">ID</th>
-                <th className="p-4 font-bold text-[#1F3338]">SKU</th>
-                <th className="p-4 font-bold text-[#1F3338]">Item Name</th>
-                <th className="p-4 font-bold text-[#1F3338]">Category</th>
-                <th className="p-4 font-bold text-[#1F3338]">Brand</th>
-                <th className="p-4 font-bold text-[#1F3338]">Item Type</th>
-                <th className="p-4 font-bold text-[#1F3338]">Unit</th>
-                <th className="p-4 font-bold text-[#1F3338]">Price</th>
-                <th className="p-4 font-bold text-[#1F3338]">Status</th>
-                <th className="p-4 font-bold text-[#1F3338]">Actions</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {filteredItems.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={10}
-                    className="p-6 text-center text-[#587176]"
-                  >
-                    No items found.
-                  </td>
-                </tr>
-              ) : (
-                filteredItems.map((item) => (
-                  <tr
-                    key={item.IM_ID}
-                    className="border-t border-[#DCE7EA] text-[#1F3338] transition-colors hover:bg-[#F2F7F8]"
-                  >
-                    <td className="p-4">{item.IM_ID}</td>
-                    <td className="p-4">{item.SKU}</td>
-                    <td className="p-4">{item.Item_Name}</td>
-                    <td className="p-4">{item.Category || "-"}</td>
-                    <td className="p-4">{item.Brand || "-"}</td>
-                    <td className="p-4">{item.ItemType || "-"}</td>
-                    <td className="p-4">{item.unit_of_measure || "-"}</td>
-                    <td className="p-4">{item.Price ?? "-"}</td>
-                    <td className="p-4">{item.status || "-"}</td>
-                    <td className="p-4">
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleEditClick(item)}
-                          className="rounded-lg bg-[#E5F0F1] px-3 py-2 text-sm font-bold text-[#24363B] transition-colors hover:bg-[#D5E7E9]"
-                        >
-                          Edit
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteItem(item.IM_ID)}
-                          className="rounded-lg bg-red-50 px-3 py-2 text-sm font-bold text-red-700 transition-colors hover:bg-red-100"
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        )}
-      </div>
+      <Toast toast={toast} />
     </DashboardLayout>
   );
 }

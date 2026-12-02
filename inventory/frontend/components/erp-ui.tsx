@@ -19,6 +19,23 @@ const btnBase =
 export const btnPrimary = `${btnBase} bg-[#365f68] text-white hover:bg-[#24363B]`;
 export const btnSuccess = `${btnBase} bg-green-700 text-white hover:bg-green-800`;
 export const btnSecondary = `${btnBase} border border-[#B9CDD2] bg-white text-[#365f68] hover:bg-[#F2F7F8]`;
+export const btnDanger = `${btnBase} border border-red-200 bg-red-50 text-red-700 hover:bg-red-100`;
+
+/* ---------- Small shared helpers (same ones every page needs) ---------- */
+export const peso = (v: number | string) =>
+  `₱${Number(v).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+
+/** FastAPI sends `detail` as text, or as a list for validation errors. Always return readable text. */
+export function errorDetail(data: unknown, fallback: string): string {
+  const detail = (data as { detail?: unknown } | null)?.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail) && detail.length > 0) {
+    const first = detail[0] as { msg?: string; loc?: unknown[] };
+    const field = Array.isArray(first?.loc) ? String(first.loc[first.loc.length - 1]) : "";
+    if (first?.msg) return field ? `${field}: ${first.msg}` : first.msg;
+  }
+  return fallback;
+}
 
 /* ---------- Data loading (replaces 12 near-identical useEffects) ---------- */
 export function useApiList<T>(path: string, failMessage: string) {
@@ -246,6 +263,19 @@ export function Toast({ toast }: { toast: ToastState }) {
     >
       {toast.message}
     </div>
+  );
+}
+
+/* ---------- Two-line cell: bold name + small grey line ---------- */
+export function Sub({ children }: { children: ReactNode }) {
+  return <span className="block text-[13px] font-normal text-[#4A656B]">{children}</span>;
+}
+export function ItemCell({ name, sku }: { name: string; sku: string }) {
+  return (
+    <span className="font-semibold">
+      {name}
+      <Sub>{sku}</Sub>
+    </span>
   );
 }
 
