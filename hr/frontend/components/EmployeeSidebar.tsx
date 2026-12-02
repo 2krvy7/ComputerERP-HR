@@ -88,7 +88,8 @@ export default function EmployeeSidebar({
     }
 
     if (user.department) {
-      setDepartment(user.department);
+      // Normalize department name
+      setDepartment(user.department.trim());
     }
   }, []);
 
@@ -135,25 +136,35 @@ export default function EmployeeSidebar({
   }, [userId]);
 
   // ==========================
+  // GET DEPARTMENT DASHBOARD
+  // ==========================
+
+  const normalizedDepartment = department?.trim();
+
+  const departmentKey = normalizedDepartment
+    ? Object.keys(DEPARTMENT_DASHBOARDS).find(
+        (key) =>
+          key.toLowerCase() === normalizedDepartment.toLowerCase()
+      )
+    : null;
+
+  const dashboardUrl = departmentKey
+    ? DEPARTMENT_DASHBOARDS[departmentKey]
+    : null;
+
+  const hasDashboard = !!dashboardUrl;
+
+  // ==========================
   // BACK TO DEPARTMENT DASHBOARD
   // ==========================
 
   const handleBackToDashboard = () => {
-    if (!department) {
-      return;
-    }
-
-    const dashboardUrl = DEPARTMENT_DASHBOARDS[department];
-
     if (!dashboardUrl) {
       return;
     }
 
     window.location.href = dashboardUrl;
   };
-
-  const hasDashboard =
-    !!department && !!DEPARTMENT_DASHBOARDS[department];
 
   // ==========================
   // LOGOUT
@@ -352,7 +363,7 @@ export default function EmployeeSidebar({
           }}
         />
 
-        Back to {department || "Department"}
+        Back to {departmentKey || "Department"}
       </button>
 
       {/* Logout */}
