@@ -20,8 +20,16 @@ import type {
 } from "../types/invoice";
 
 import type { AccountsReceivable } from "../types/accounts-receivable";
-import type { Collection, CollectionCreate } from "../types/payment";
-import type { SalesReturn, SalesReturnCreate } from "../types/return";
+import type {
+  Collection,
+  CollectionCreate,
+} from "../types/payment";
+
+import type {
+  SalesReturn,
+  SalesReturnCreate,
+  SalesReturnRefund,
+} from "../types/return";
 
 import type {
   Customer,
@@ -228,7 +236,8 @@ export const customerAPI = {
 export const salesOrderAPI = {
   getAll: () => request<SalesOrder[]>("/api/orders"),
 
-  getById: (id: number) => request<SalesOrder>(`/api/orders/${id}`),
+  getById: (id: number) =>
+    request<SalesOrder>(`/api/orders/${id}`),
 
   getItems: (search = "") =>
     request<SalesOrderItem[]>(
@@ -239,6 +248,11 @@ export const salesOrderAPI = {
     request<SalesOrder>("/api/orders", {
       method: "POST",
       body: JSON.stringify(data),
+    }),
+
+  cancel: (id: number) =>
+    request<{ message: string }>(`/api/orders/${id}/cancel`, {
+      method: "POST",
     }),
 
   updateStatus: (id: number, status: SalesOrderStatus) =>
@@ -303,7 +317,8 @@ export const deliveryAPI = {
 export const invoiceAPI = {
   getAll: () => request<SalesInvoice[]>("/api/invoices"),
 
-  getById: (id: number) => request<SalesInvoice>(`/api/invoices/${id}`),
+  getById: (id: number) =>
+    request<SalesInvoice>(`/api/invoices/${id}`),
 
   create: (data: SalesInvoiceCreate) =>
     request<SalesInvoice>("/api/invoices", {
@@ -325,7 +340,8 @@ export const accountsReceivableAPI = {
 // PAYMENT COLLECTIONS
 
 export const paymentCollectionAPI = {
-  getAll: () => request<Collection[]>("/api/payment-collections"),
+  getAll: () =>
+    request<Collection[]>("/api/payment-collections"),
 
   getById: (id: number) =>
     request<Collection>(`/api/payment-collections/${id}`),
@@ -340,17 +356,35 @@ export const paymentCollectionAPI = {
 // SALES RETURNS
 
 export const salesReturnAPI = {
-  getAll: () => request<SalesReturn[]>("/api/returns"),
+  getAll: () =>
+    request<SalesReturn[]>("/api/returns"),
 
-  getById: (id: number) => request<SalesReturn>(`/api/returns/${id}`),
+  getById: (id: number) =>
+    request<SalesReturn>(`/api/returns/${id}`),
 
   create: (data: SalesReturnCreate) =>
     request<SalesReturn>("/api/returns", {
       method: "POST",
       body: JSON.stringify(data),
     }),
+
+  processRefund: (returnId: number, data: SalesReturnRefund) =>
+    request<{
+      message: string;
+      return_id: number;
+      adjustment_id: number;
+      refund_amount: string | number;
+      refund_method: "Cash" | "E-Wallet";
+      refund_reference: string | null;
+      refunded_at: string;
+      refund_status: "Completed";
+    }>(`/api/returns/${returnId}/refund`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
 };
 
+// ON-HAND STOCK
 
 export interface OnHandStock {
   IM_ID: number;
@@ -370,7 +404,6 @@ export const onHandStockAPI = {
     request<OnHandStock[]>("/api/dashboard/on-hand-stocks"),
 };
 
-
 // SALES QUOTATIONS
 
 export const quotationAPI = {
@@ -379,7 +412,8 @@ export const quotationAPI = {
       `/api/quotations/items?search=${encodeURIComponent(search)}`
     ),
 
-  getAll: () => request<SalesQuotation[]>("/api/quotations"),
+  getAll: () =>
+    request<SalesQuotation[]>("/api/quotations"),
 
   create: (data: SalesQuotationCreate) =>
     request<SalesQuotation>("/api/quotations", {

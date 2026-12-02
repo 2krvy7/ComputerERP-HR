@@ -2,29 +2,24 @@
 import os
 import json
 import urllib.request
+from urllib.parse import urlencode
 from decimal import Decimal, InvalidOperation
 
 from fastapi import HTTPException
 
 
 FINANCE_API_URL = os.getenv("FINANCE_API_URL", "").rstrip("/")
+FINANCE_MARGIN_PCT = os.getenv("FINANCE_MARGIN_PCT", "20")
+
 FINANCE_PRICING_ALERTS_URL = (
-    f"{FINANCE_API_URL}/api/expense/pricing-alerts"
+    f"{FINANCE_API_URL}/api/expense/pricing-alerts?"
+    f"{urlencode({'margin_pct': FINANCE_MARGIN_PCT})}"
     if FINANCE_API_URL
     else None
 )
 
 
 def get_finance_pricing_alerts() -> list[dict]:
-    """
-    Fetches Finance pricing alerts.
-
-    Finance endpoint:
-    GET /api/expense/pricing-alerts
-
-    Returns the Finance pricing alerts.
-    """
-
     if not FINANCE_PRICING_ALERTS_URL:
         raise HTTPException(
             status_code=503,
@@ -49,28 +44,22 @@ def get_finance_pricing_alerts() -> list[dict]:
     except HTTPException:
         raise
 
-    except Exception as exc:
+    except Exception:
         raise HTTPException(
             status_code=503,
-            detail=f"Unable to retrieve minimum selling prices from Finance: {str(exc)}",
+            detail="Unable to retrieve minimum selling prices from Finance.",
         )
 
 
 def get_finance_minimum_selling_price(product_id: int) -> Decimal:
-    """
-    Gets the VAT-exclusive minimum selling price for a product.
-
-    Matches Finance productID with Sales ITEM_MASTER.IM_ID.
-    """
-
     alerts = get_finance_pricing_alerts()
 
     for item in alerts:
-        if item.get("productID") is None:
+        if not isinstance(item, dict):
             continue
 
         try:
-            finance_product_id = int(item["productID"])
+            finance_product_id = int(item.get("productID"))
         except (TypeError, ValueError):
             continue
 
@@ -78,7 +67,7 @@ def get_finance_minimum_selling_price(product_id: int) -> Decimal:
             continue
 
         try:
-            floor_price = Decimal(str(item.get("minSellingPrice") or 0))
+            floor_price = Decimal(str(item.get("minSellingPrice")))
         except (InvalidOperation, TypeError, ValueError):
             raise HTTPException(
                 status_code=502,
@@ -103,13 +92,21 @@ def validate_sales_price_against_finance(
     product_id: int,
     proposed_vat_ex_price: Decimal | float,
 ):
-    """
-    Blocks invoice creation when the proposed VAT-exclusive
-    unit price is below Finance's minimum selling price.
-    """
-
     floor_price = get_finance_minimum_selling_price(product_id)
-    proposed_price = Decimal(str(proposed_vat_ex_price))
+
+    try:
+        proposed_price = Decimal(str(proposed_vat_ex_price))
+    except (InvalidOperation, TypeError, ValueError):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid proposed selling price.",
+        )
+
+    if not proposed_price.is_finite() or proposed_price < 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid proposed selling price.",
+        )
 
     if proposed_price < floor_price:
         raise HTTPException(

@@ -25,7 +25,6 @@ const COLORS = {
 
 const NAV = [
   { label: "Dashboard", href: "/employee-dashboard", Icon: LayoutDashboard },
-  { label: "My Profile", href: "/employee-profile", Icon: CircleUser },
   { label: "My Attendance", href: "/employee-attendance", Icon: Clock3 },
   { label: "My Leave", href: "/employee-leave", Icon: CalendarDays },
   { label: "My Payroll", href: "/employee-payroll", Icon: Wallet },
@@ -174,6 +173,45 @@ export default function EmployeeSidebar({
         </span>
       </div>
 
+      {/* Your Account */}
+      <Link
+        href="/employee-profile"
+        onMouseEnter={() => setHoverUser(true)}
+        onMouseLeave={() => setHoverUser(false)}
+        style={{
+          height: "3.15vw",
+          borderRadius: "99vw",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: "0.75vw",
+          fontWeight: 500,
+          textDecoration: "none",
+          color: pathname?.startsWith("/employee-profile")
+            ? COLORS.sidebar
+            : "white",
+          backgroundColor: pathname?.startsWith("/employee-profile")
+            ? "#ffffff"
+            : hoverUser
+              ? COLORS.light
+              : "transparent",
+          transition: "background-color 0.15s",
+          position: "relative",
+          marginBottom: "0.5vw",
+        }}
+      >
+        <CircleUser
+          style={{
+            position: "absolute",
+            left: "1.5vw",
+            width: "1.65vw",
+            height: "1.65vw",
+          }}
+        />
+
+        Your Account
+      </Link>
+
       {/* Navigation */}
       <nav
         style={{
@@ -229,9 +267,8 @@ export default function EmployeeSidebar({
       {/* Push user section to bottom */}
       <div style={{ flexGrow: 1 }} />
 
-      {/* User card (opens My Profile) */}
-      <Link
-        href="/employee-profile"
+      {/* User card */}
+      <div
         onMouseEnter={() => setHoverUser(true)}
         onMouseLeave={() => setHoverUser(false)}
         style={{
@@ -242,7 +279,6 @@ export default function EmployeeSidebar({
           alignItems: "center",
           gap: "1vw",
           padding: "0 1.64vw",
-          textDecoration: "none",
           color: "white",
           filter: hoverUser ? "brightness(1.08)" : "none",
           transition: "filter 0.15s",
@@ -294,7 +330,7 @@ export default function EmployeeSidebar({
             {displayRole}
           </span>
         </div>
-      </Link>
+      </div>
 
       {/* Logout */}
       <button
