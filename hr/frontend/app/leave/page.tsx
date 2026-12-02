@@ -32,6 +32,10 @@ export default function LeavePage() {
 
   const [isAdmin, setIsAdmin] = useState(false);
 
+  // View Leave Modal
+  const [showViewModal, setShowViewModal] = useState(false);
+  const [viewingLeave, setViewingLeave] = useState<Leave | null>(null);
+
   useEffect(() => {
     const user = getUser();
 
@@ -69,6 +73,20 @@ export default function LeavePage() {
     } finally {
       setLoading(false);
     }
+  };
+
+  // =========================
+  // VIEW LEAVE
+  // =========================
+
+  const handleViewClick = (leave: Leave) => {
+    setViewingLeave(leave);
+    setShowViewModal(true);
+  };
+
+  const closeViewModal = () => {
+    setShowViewModal(false);
+    setViewingLeave(null);
   };
 
   // =========================
@@ -649,72 +667,68 @@ export default function LeavePage() {
                         {/* ACTIONS */}
                         <td>
 
-                          {leave.status ===
-                          "Pending" ? (
+                          <div className="actions">
 
-                            isAdmin ? (
+                            {/* VIEW - AVAILABLE TO HR STAFF AND HR ADMIN */}
+                            <button
+                              className="view-btn"
+                              onClick={() =>
+                                handleViewClick(leave)
+                              }
+                            >
+                              View
+                            </button>
 
-                              <div className="actions">
+                            {/* ADMIN-ONLY ACTIONS */}
+                            {isAdmin &&
+                              leave.status ===
+                                "Pending" && (
+                                <>
+                                  <button
+                                    className="approve-btn"
+                                    onClick={() =>
+                                      updateLeaveStatus(
+                                        leave,
+                                        "Approved"
+                                      )
+                                    }
+                                    disabled={
+                                      actionLoading ===
+                                      leave.leave_id
+                                    }
+                                  >
+                                    {
+                                      actionLoading ===
+                                      leave.leave_id
+                                        ? "Processing..."
+                                        : "Approve"
+                                    }
+                                  </button>
 
-                                <button
-                                  className="approve-btn"
-                                  onClick={() =>
-                                    updateLeaveStatus(
-                                      leave,
-                                      "Approved"
-                                    )
-                                  }
-                                  disabled={
-                                    actionLoading ===
-                                    leave.leave_id
-                                  }
-                                >
-                                  {
-                                    actionLoading ===
-                                    leave.leave_id
-                                      ? "Processing..."
-                                      : "Approve"
-                                  }
-                                </button>
+                                  <button
+                                    className="reject-btn"
+                                    onClick={() =>
+                                      updateLeaveStatus(
+                                        leave,
+                                        "Rejected"
+                                      )
+                                    }
+                                    disabled={
+                                      actionLoading ===
+                                      leave.leave_id
+                                    }
+                                  >
+                                    {
+                                      actionLoading ===
+                                      leave.leave_id
+                                        ? "Processing..."
+                                        : "Reject"
+                                    }
+                                  </button>
+                                </>
+                              )}
 
-                                <button
-                                  className="reject-btn"
-                                  onClick={() =>
-                                    updateLeaveStatus(
-                                      leave,
-                                      "Rejected"
-                                    )
-                                  }
-                                  disabled={
-                                    actionLoading ===
-                                    leave.leave_id
-                                  }
-                                >
-                                  {
-                                    actionLoading ===
-                                    leave.leave_id
-                                      ? "Processing..."
-                                      : "Reject"
-                                  }
-                                </button>
-
-                              </div>
-
-                            ) : (
-
-                              <span className="no-action">
-                                View only
-                              </span>
-
-                            )
-
-                          ) : (
-
-                            <span className="no-action">
-                              No action needed
-                            </span>
-
-                          )}
+                          </div>
 
                         </td>
 
@@ -734,6 +748,178 @@ export default function LeavePage() {
         </section>
 
       </main>
+
+      {/* =========================
+          VIEW LEAVE MODAL
+      ========================= */}
+
+      {showViewModal && viewingLeave && (
+        <div
+          className="modal-overlay"
+          onClick={closeViewModal}
+        >
+          <div
+            className="modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+
+            <div className="modal-header">
+
+              <div>
+                <h2>
+                  Leave Request Information
+                </h2>
+
+                <p>
+                  View leave request details
+                </p>
+              </div>
+
+              <button
+                className="close-button"
+                onClick={closeViewModal}
+              >
+                ×
+              </button>
+
+            </div>
+
+            <div className="form-grid">
+
+              <div className="form-group">
+                <label>
+                  Leave ID
+                </label>
+
+                <input
+                  type="text"
+                  value={
+                    viewingLeave.leave_id
+                  }
+                  readOnly
+                />
+              </div>
+
+              <div className="form-group">
+                <label>
+                  Employee
+                </label>
+
+                <input
+                  type="text"
+                  value={
+                    viewingLeave.employee_name
+                  }
+                  readOnly
+                />
+              </div>
+
+              <div className="form-group">
+                <label>
+                  Employee ID
+                </label>
+
+                <input
+                  type="text"
+                  value={
+                    viewingLeave.employee_id
+                  }
+                  readOnly
+                />
+              </div>
+
+              <div className="form-group">
+                <label>
+                  Leave Type
+                </label>
+
+                <input
+                  type="text"
+                  value={
+                    viewingLeave.leave_type
+                  }
+                  readOnly
+                />
+              </div>
+
+              <div className="form-group">
+                <label>
+                  Start Date
+                </label>
+
+                <input
+                  type="text"
+                  value={
+                    formatDate(
+                      viewingLeave.start_date
+                    )
+                  }
+                  readOnly
+                />
+              </div>
+
+              <div className="form-group">
+                <label>
+                  End Date
+                </label>
+
+                <input
+                  type="text"
+                  value={
+                    formatDate(
+                      viewingLeave.end_date
+                    )
+                  }
+                  readOnly
+                />
+              </div>
+
+              <div className="form-group">
+                <label>
+                  Status
+                </label>
+
+                <input
+                  type="text"
+                  value={
+                    viewingLeave.status
+                  }
+                  readOnly
+                />
+              </div>
+
+              <div className="form-group">
+                <label>
+                  Reason
+                </label>
+
+                <input
+                  type="text"
+                  value={
+                    viewingLeave.reason ||
+                    "—"
+                  }
+                  readOnly
+                />
+              </div>
+
+            </div>
+
+            <div className="modal-actions">
+
+              <button
+                type="button"
+                className="cancel-button"
+                onClick={closeViewModal}
+              >
+                Close
+              </button>
+
+            </div>
+
+          </div>
+        </div>
+      )}
 
     </div>
   );
