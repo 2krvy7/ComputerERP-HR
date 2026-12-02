@@ -1,6 +1,7 @@
 "use client";
 
 import HRISSidebar from "@/components/HRISSidebar";
+import { getUser } from "@/components/AuthGate";
 import { useEffect, useState } from "react";
 import "./recruitment.css";
 
@@ -72,6 +73,13 @@ export default function RecruitmentPage() {
   const [positions, setPositions] = useState<Position[]>([]);
 
   const [loading, setLoading] = useState(true);
+
+  // =========================
+  // RBAC
+  // =========================
+
+  const [isAdmin, setIsAdmin] = useState(false);
+
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
 
@@ -117,6 +125,15 @@ export default function RecruitmentPage() {
         year: "numeric",
       })
     );
+
+    const user = getUser();
+
+    if (
+      user?.role === "Admin" ||
+      user?.role === "SuperAdmin"
+    ) {
+      setIsAdmin(true);
+    }
 
     fetchData();
   }, []);
@@ -265,6 +282,8 @@ export default function RecruitmentPage() {
   // =========================
 
   const openAddModal = () => {
+    if (!isAdmin) return;
+
     setEditingId(null);
 
     setForm({
@@ -294,6 +313,8 @@ export default function RecruitmentPage() {
   const openEditModal = (
     item: Recruitment
   ) => {
+    if (!isAdmin) return;
+
     setEditingId(
       item.recruitment_id
     );
@@ -350,6 +371,8 @@ export default function RecruitmentPage() {
 
   const saveApplicantAndRecruitment =
     async () => {
+
+      if (!isAdmin) return;
 
       if (
         !form.first_name.trim() ||
@@ -562,6 +585,7 @@ export default function RecruitmentPage() {
   const startProcessEdit = (
     item: Recruitment
   ) => {
+    if (!isAdmin) return;
 
     setEditingProcessId(
       item.recruitment_id
@@ -596,6 +620,8 @@ export default function RecruitmentPage() {
   const saveProcessEdit = async (
     item: Recruitment
   ) => {
+
+    if (!isAdmin) return;
 
     try {
 
@@ -662,6 +688,8 @@ export default function RecruitmentPage() {
     id: number
   ) => {
 
+    if (!isAdmin) return;
+
     const confirmed =
       confirm(
         "Are you sure you want to delete this recruitment record?"
@@ -712,6 +740,8 @@ export default function RecruitmentPage() {
   const createEmployee = async (
     item: Recruitment
   ) => {
+
+    if (!isAdmin) return;
 
     const confirmed =
       confirm(
@@ -1079,12 +1109,14 @@ export default function RecruitmentPage() {
 
             </div>
 
-            <button
-              className="add-button"
-              onClick={openAddModal}
-            >
-              + Add Applicant
-            </button>
+            {isAdmin && (
+              <button
+                className="add-button"
+                onClick={openAddModal}
+              >
+                + Add Applicant
+              </button>
+            )}
 
           </div>
 
@@ -1367,15 +1399,22 @@ export default function RecruitmentPage() {
 
                               <span
                                 onClick={() =>
+                                  isAdmin &&
                                   startProcessEdit(
                                     item
                                   )
                                 }
                                 style={{
                                   cursor:
-                                    "pointer",
+                                    isAdmin
+                                      ? "pointer"
+                                      : "default",
                                 }}
-                                title="Click to schedule interview"
+                                title={
+                                  isAdmin
+                                    ? "Click to schedule interview"
+                                    : undefined
+                                }
                               >
 
                                 {item.interview_date
@@ -1435,15 +1474,22 @@ export default function RecruitmentPage() {
 
                               <span
                                 onClick={() =>
+                                  isAdmin &&
                                   startProcessEdit(
                                     item
                                   )
                                 }
                                 style={{
                                   cursor:
-                                    "pointer",
+                                    isAdmin
+                                      ? "pointer"
+                                      : "default",
                                 }}
-                                title="Click to update result"
+                                title={
+                                  isAdmin
+                                    ? "Click to update result"
+                                    : undefined
+                                }
                               >
 
                                 {item.result ||
@@ -1477,7 +1523,8 @@ export default function RecruitmentPage() {
 
                             <div className="actions">
 
-                              {isEditingProcess ? (
+                              {isAdmin &&
+                              isEditingProcess ? (
 
                                 <>
 
@@ -1505,47 +1552,49 @@ export default function RecruitmentPage() {
 
                               ) : (
 
-                                <>
+                                isAdmin && (
+                                  <>
 
-                                  {item.recruitment_status ===
-                                    "Hired" && (
+                                    {item.recruitment_status ===
+                                      "Hired" && (
+
+                                      <button
+                                        className="hire-button"
+                                        onClick={() =>
+                                          createEmployee(
+                                            item
+                                          )
+                                        }
+                                      >
+                                        Create Employee
+                                      </button>
+
+                                    )}
 
                                     <button
-                                      className="hire-button"
+                                      className="edit-button"
                                       onClick={() =>
-                                        createEmployee(
+                                        openEditModal(
                                           item
                                         )
                                       }
                                     >
-                                      Create Employee
+                                      Edit
                                     </button>
 
-                                  )}
+                                    <button
+                                      className="delete-button"
+                                      onClick={() =>
+                                        deleteRecruitment(
+                                          item.recruitment_id
+                                        )
+                                      }
+                                    >
+                                      Delete
+                                    </button>
 
-                                  <button
-                                    className="edit-button"
-                                    onClick={() =>
-                                      openEditModal(
-                                        item
-                                      )
-                                    }
-                                  >
-                                    Edit
-                                  </button>
-
-                                  <button
-                                    className="delete-button"
-                                    onClick={() =>
-                                      deleteRecruitment(
-                                        item.recruitment_id
-                                      )
-                                    }
-                                  >
-                                    Delete
-                                  </button>
-
-                                </>
+                                  </>
+                                )
 
                               )}
 
@@ -1573,7 +1622,7 @@ export default function RecruitmentPage() {
 
       {/* ADD / EDIT MODAL */}
 
-      {showModal && (
+      {showModal && isAdmin && (
 
         <div
           className="modal-overlay"
