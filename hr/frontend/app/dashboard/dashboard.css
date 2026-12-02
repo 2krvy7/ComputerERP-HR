@@ -366,6 +366,300 @@ tbody tr:hover {
   box-shadow: 0 1px 3px rgba(39, 82, 91, 0.08);
 }
 
+/* =========================
+   PAYROLL SUMMARY CONTROLS
+========================= */
+
+.payroll-summary-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  position: relative;
+}
+
+/* =========================
+   MONTHLY / YEARLY BUTTONS
+========================= */
+
+.payroll-mode-buttons {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  background: #f1f6f7;
+  padding: 3px;
+  border-radius: 20px;
+}
+
+.payroll-mode-button {
+  border: none;
+  background: transparent;
+  color: #789298;
+  padding: 6px 9px;
+  border-radius: 18px;
+  font-size: 8px;
+  cursor: pointer;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+.payroll-mode-button:hover {
+  color: #2f6570;
+}
+
+.payroll-mode-button.active {
+  background: white;
+  color: #2f6570;
+  font-weight: bold;
+  box-shadow: 0 1px 3px rgba(39, 82, 91, 0.08);
+}
+
+/* =========================
+   PAY PERIOD DISPLAY
+========================= */
+
+.pay-period-display {
+  border: none;
+  background: #f1f6f7;
+  color: #2f6570;
+  min-width: 105px;
+  padding: 7px 10px;
+  border-radius: 20px;
+  font-size: 8px;
+  font-family: Arial, Helvetica, sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+  text-align: center;
+}
+
+.pay-period-display:hover {
+  background: #e8f1f3;
+}
+
+.dashboard-pay-period-display {
+  min-width: 105px;
+}
+
+/* =========================
+   PAYROLL CALENDAR
+========================= */
+
+.pay-period-calendar {
+  width: 280px;
+  background: white;
+  border: 1px solid #dbeaec;
+  border-radius: 12px;
+  padding: 12px;
+  margin: 0 0 15px auto;
+  box-shadow: 0 4px 15px rgba(39, 82, 91, 0.08);
+  position: relative;
+  z-index: 20;
+}
+
+/* =========================
+   CALENDAR HEADER
+========================= */
+
+.calendar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.calendar-header strong {
+  color: #28616d;
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.calendar-header button {
+  width: 28px;
+  height: 28px;
+  border: none;
+  background: #eaf5f6;
+  color: #2f6570;
+  border-radius: 50%;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.calendar-header button:hover {
+  background: #dceef0;
+}
+
+/* =========================
+   CALENDAR SELECTION INFO
+========================= */
+
+.calendar-selection-info {
+  background: #f5f9fa;
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.calendar-selection-info span {
+  color: #39717d;
+  font-size: 8px;
+  font-weight: bold;
+}
+
+.calendar-selection-info small {
+  color: #89a3a8;
+  font-size: 8px;
+}
+
+/* =========================
+   CALENDAR WEEKDAYS
+========================= */
+
+.calendar-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  margin-bottom: 3px;
+}
+
+.calendar-weekdays span {
+  text-align: center;
+  color: #789298;
+  font-size: 7px;
+  font-weight: bold;
+  padding: 4px 0;
+}
+
+/* =========================
+   CALENDAR DAYS
+========================= */
+
+.calendar-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+
+.calendar-empty {
+  height: 28px;
+}
+
+.calendar-day {
+  width: 100%;
+  height: 28px;
+  border: none;
+  background: transparent;
+  color: #3e626b;
+  border-radius: 5px;
+  font-size: 8px;
+  font-family: Arial, Helvetica, sans-serif;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.calendar-day:hover {
+  background: #eaf5f6;
+  color: #2f6570;
+}
+
+/* DATE INSIDE SELECTED RANGE */
+
+.calendar-day.in-range {
+  background: #e2f0f2;
+  color: #39717d;
+}
+
+/* START DATE */
+
+.calendar-day.range-start {
+  background: #39717d;
+  color: white;
+  font-weight: bold;
+  border-radius: 6px 0 0 6px;
+}
+
+/* END DATE */
+
+.calendar-day.range-end {
+  background: #39717d;
+  color: white;
+  font-weight: bold;
+  border-radius: 0 6px 6px 0;
+}
+
+/* SINGLE SELECTED DATE */
+
+.calendar-day.range-start.range-end {
+  border-radius: 6px;
+}
+
+/* =========================
+   CALENDAR ACTIONS
+========================= */
+
+.calendar-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.calendar-cancel,
+.calendar-apply {
+  border: none;
+  padding: 7px 12px;
+  border-radius: 6px;
+  font-size: 8px;
+  font-family: Arial, Helvetica, sans-serif;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.calendar-cancel {
+  background: #eaf5f6;
+  color: #39717d;
+}
+
+.calendar-cancel:hover {
+  background: #dceef0;
+}
+
+.calendar-apply {
+  background: #39717d;
+  color: white;
+}
+
+.calendar-apply:hover {
+  background: #315f69;
+}
+
+.calendar-apply:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* =========================
+   CALENDAR NOTE
+========================= */
+
+.calendar-note {
+  margin-top: 9px;
+  color: #89a3a8;
+  font-size: 7px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+/* =========================
+   PAYROLL TOTAL
+========================= */
+
 .payroll-total {
   display: flex;
   flex-direction: column;
@@ -559,6 +853,10 @@ tbody tr:hover {
   .attendance-summary {
     grid-template-columns: repeat(2, 1fr);
   }
+
+  .payroll-summary-controls {
+    flex-wrap: wrap;
+  }
 }
 
 @media (max-width: 600px) {
@@ -574,5 +872,19 @@ tbody tr:hover {
 
   .main-content {
     padding: 20px;
+  }
+
+  .card-header {
+    align-items: flex-start;
+  }
+
+  .payroll-summary-controls {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .pay-period-calendar {
+    width: 100%;
+    max-width: 280px;
   }
 }
