@@ -101,26 +101,23 @@ export default function EmployeeSidebar({
   useEffect(() => {
     const fetchEmployeeName = async () => {
       try {
-        // EMP-002 -> 2
-        const employeeId = Number(
-          String(userId).replace("EMP-", "").trim()
-        );
-
-        if (!employeeId) {
-          return;
-        }
-
-        const response = await fetch(`${API_URL}/employees/`);
+        /*
+         * Use /employees/me instead of /employees/.
+         *
+         * /employees/ is HR-only.
+         * /employees/me returns only the employee record
+         * belonging to the currently logged-in user.
+         */
+        const response = await fetch(`${API_URL}/employees/me`);
 
         if (!response.ok) {
-          throw new Error("Failed to fetch employees");
+          throw new Error(
+            `Failed to fetch employee information. Status: ${response.status}`
+          );
         }
 
-        const employees: Employee[] = await response.json();
-
-        const currentEmployee = employees.find(
-          (employee) => Number(employee.employee_id) === employeeId
-        );
+        const currentEmployee: Employee =
+          await response.json();
 
         if (currentEmployee) {
           setDisplayUsername(
@@ -134,7 +131,7 @@ export default function EmployeeSidebar({
     };
 
     fetchEmployeeName();
-  }, [userId]);
+  }, []);
 
   // ==========================
   // DEPARTMENT DASHBOARD
