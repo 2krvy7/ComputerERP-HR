@@ -1759,10 +1759,6 @@ export default function PayrollPage() {
                     PAYMENT DATE
                   </th>
 
-                  <th>
-                    ACTIONS
-                  </th>
-
                 </tr>
 
               </thead>
@@ -1776,7 +1772,7 @@ export default function PayrollPage() {
 
                     <td
                       colSpan={
-                        10
+                        9
                       }
                       className="empty-state"
                     >
@@ -1911,36 +1907,6 @@ export default function PayrollPage() {
                           {formatPaymentDate(
                             record.payment_date
                           )}
-
-                        </td>
-
-                        <td>
-
-                          <div className="action-buttons">
-
-                            <button
-                              className="edit-button"
-                              onClick={() =>
-                                openEditModal(
-                                  record
-                                )
-                              }
-                            >
-                              Edit
-                            </button>
-
-                            <button
-                              className="delete-button"
-                              onClick={() =>
-                                handleDelete(
-                                  record.payroll_id
-                                )
-                              }
-                            >
-                              Delete
-                            </button>
-
-                          </div>
 
                         </td>
 
