@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import EmployeeSidebar from "../../components/EmployeeSidebar";
-import { getUser } from "../../components/AuthGate";
 import "./employee-profile.css";
 
 const API = process.env.NEXT_PUBLIC_API_URL!;
@@ -11,6 +10,7 @@ type Employee = {
   employee_id: number;
   userid: string | null;
   position_id: number | null;
+  position_name?: string | null;
   first_name: string;
   last_name: string;
   birth_date: string;
@@ -21,84 +21,29 @@ type Employee = {
   employment_status: string;
 };
 
-type Position = {
-  position_id: number;
-  position_name: string;
-};
-
 export default function EmployeeProfile() {
   const [employee, setEmployee] = useState<Employee | null>(null);
-  const [position, setPosition] = useState<Position | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const fetchProfile = async () => {
       try {
         // ==========================
-        // GET LOGGED-IN USER
-        // ==========================
-
-        const loggedInUser = getUser();
-
-        if (!loggedInUser) {
-          console.error("No logged-in user found.");
-          setLoading(false);
-          return;
-        }
-
-        const loggedInUserId = String(loggedInUser.sub);
-
-        // ==========================
-        // GET EMPLOYEES
+        // GET LOGGED-IN EMPLOYEE
         // ==========================
 
         const employeeResponse = await fetch(
-          `${API}/employees/`
+          `${API}/employees/me`
         );
 
         if (!employeeResponse.ok) {
-          throw new Error("Failed to fetch employees");
+          throw new Error("Failed to fetch employee profile");
         }
 
-        const employees: Employee[] =
+        const currentEmployee: Employee =
           await employeeResponse.json();
 
-        // Find the employee connected to the
-        // logged-in user's UserID
-        const currentEmployee = employees.find(
-          (emp) =>
-            String(emp.userid ?? "") === loggedInUserId
-        );
-
-        setEmployee(currentEmployee || null);
-
-        // ==========================
-        // GET POSITION
-        // ==========================
-
-        if (
-          currentEmployee?.position_id
-        ) {
-          const positionResponse = await fetch(
-            `${API}/positions/`
-          );
-
-          if (positionResponse.ok) {
-            const positions: Position[] =
-              await positionResponse.json();
-
-            const currentPosition =
-              positions.find(
-                (pos) =>
-                  pos.position_id ===
-                  currentEmployee.position_id
-              );
-
-            setPosition(
-              currentPosition || null
-            );
-          }
-        }
+        setEmployee(currentEmployee);
 
         setLoading(false);
       } catch (error) {
@@ -278,7 +223,7 @@ export default function EmployeeProfile() {
             </p>
 
             <p>
-              {position?.position_name ||
+              {employee.position_name ||
                 "Position not assigned"}
             </p>
 
@@ -456,7 +401,7 @@ export default function EmployeeProfile() {
               </label>
 
               <div>
-                {position?.position_name ||
+                {employee.position_name ||
                   "Position not assigned"}
               </div>
 
