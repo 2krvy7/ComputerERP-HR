@@ -1362,25 +1362,24 @@ def call_sales_api(
             timeout=30.0
         )
 
-        if response.is_error:
-            raise HTTPException(
-                status_code=response.status_code,
-                detail={
-                    "message": "Sales API request failed.",
-                    "sales_status_code": response.status_code,
-                    "sales_response": response.text[:2000],
-                }
-            )
-
         try:
             response_data = response.json()
         except ValueError:
             response_data = {}
 
-        return response_data
+        if response.is_error:
+            error_detail = (
+                response_data.get("detail")
+                if isinstance(response_data, dict)
+                else None
+            )
 
-    except HTTPException:
-        raise
+            raise HTTPException(
+                status_code=response.status_code,
+                detail=error_detail or "Sales API request failed."
+            )
+
+        return response_data
 
     except httpx.TimeoutException:
         raise HTTPException(
@@ -1396,74 +1395,43 @@ def call_sales_api(
             status_code=502,
             detail="Unable to connect to the Sales backend."
         )
+
 
 # ==========================================
 # GET SALES ORDER ITEMS
 # ==========================================
 
+def get_sales_order_items(cur, order_id):
+    cur.execute("""
+        SELECT
+            sod."IM_ID",
+            im."Item_Name",
+            im."SKU",
+            im."ItemType",
+            SUM(sod.quantity) AS "QuantityRequested",
+            GREATEST(
+                COALESCE(s.quantity_on_hand, 0)
+                - COALESCE(s.quantity_reserved, 0),
+                0
+            ) AS "AvailableStock"
+        FROM sales_order_detail sod
+        JOIN "ITEM_MASTER" im
+            ON sod."IM_ID" = im."IM_ID"
+        LEFT JOIN "STOCK" s
+            ON s."IM_ID" = sod."IM_ID"
+            AND s."WH_ID" = %s
+        WHERE sod.order_id = %s
+        GROUP BY
+            sod."IM_ID",
+            im."Item_Name",
+            im."SKU",
+            im."ItemType",
+            s.quantity_on_hand,
+            s.quantity_reserved
+        ORDER BY sod."IM_ID"
+    """, (MAIN_WAREHOUSE_ID, order_id))
 
-def call_sales_api(
-    method: str,
-    endpoint: str,
-    json_body: Optional[dict] = None
-):
-    sales_api_url = os.getenv("SALES_API_URL")
-    sales_token = os.getenv("SALES_INTEGRATION_TOKEN")
-
-    if not sales_api_url or not sales_token:
-        raise HTTPException(
-            status_code=500,
-            detail="Sales API configuration is missing."
-        )
-
-    url = f"{sales_api_url.rstrip('/')}{endpoint}"
-
-    headers = {
-        "Authorization": f"Bearer {sales_token}",
-        "Content-Type": "application/json"
-    }
-
-    try:
-        response = httpx.request(
-            method=method,
-            url=url,
-            headers=headers,
-            json=json_body,
-            timeout=30.0
-        )
-
-        if response.is_error:
-            raise HTTPException(
-                status_code=response.status_code,
-                detail={
-                    "message": "Sales API request failed.",
-                    "sales_status_code": response.status_code,
-                    "sales_response": response.text[:2000]
-                }
-            )
-
-        try:
-            return response.json()
-        except ValueError:
-            return {}
-
-    except HTTPException:
-        raise
-
-    except httpx.TimeoutException:
-        raise HTTPException(
-            status_code=504,
-            detail=(
-                "Sales API request timed out. "
-                "Please check the order status before retrying."
-            )
-        )
-
-    except httpx.RequestError:
-        raise HTTPException(
-            status_code=502,
-            detail="Unable to connect to the Sales backend."
-        )
+    return cur.fetchall()
 
 
 # ==========================================
