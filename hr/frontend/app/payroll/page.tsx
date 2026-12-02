@@ -75,6 +75,14 @@ export default function PayrollPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
 
   // =========================
+  // VIEW MODAL
+  // =========================
+
+  const [showViewModal, setShowViewModal] = useState(false);
+  const [viewingPayroll, setViewingPayroll] =
+    useState<Payroll | null>(null);
+
+  // =========================
   // RBAC
   // =========================
 
@@ -250,6 +258,20 @@ export default function PayrollPage() {
     } catch (error) {
       console.error("Error fetching employees:", error);
     }
+  };
+
+  /* =========================
+     VIEW PAYROLL
+  ========================= */
+
+  const handleViewClick = (record: Payroll) => {
+    setViewingPayroll(record);
+    setShowViewModal(true);
+  };
+
+  const closeViewModal = () => {
+    setShowViewModal(false);
+    setViewingPayroll(null);
   };
 
   /* =========================
@@ -1035,6 +1057,12 @@ export default function PayrollPage() {
                 )
               )
             ),
+
+          overtime:
+            String(
+              data.overtime ??
+                0
+            ),
         }));
       } catch (error) {
         console.error(
@@ -1203,6 +1231,9 @@ export default function PayrollPage() {
           "0",
 
         net_salary:
+          "0",
+
+        overtime:
           "0",
       }));
 
@@ -1819,6 +1850,10 @@ export default function PayrollPage() {
                     PAYMENT DATE
                   </th>
 
+                  <th>
+                    ACTIONS
+                  </th>
+
                 </tr>
 
               </thead>
@@ -1832,7 +1867,7 @@ export default function PayrollPage() {
 
                     <td
                       colSpan={
-                        9
+                        10
                       }
                       className="empty-state"
                     >
@@ -1970,6 +2005,53 @@ export default function PayrollPage() {
 
                         </td>
 
+                        <td>
+
+                          <div className="actions">
+
+                            {/* HR STAFF + ADMIN */}
+                            <button
+                              className="view-btn"
+                              onClick={() =>
+                                handleViewClick(
+                                  record
+                                )
+                              }
+                            >
+                              View
+                            </button>
+
+                            {/* ADMIN ONLY */}
+                            {isAdmin && (
+                              <>
+                                <button
+                                  className="edit-button"
+                                  onClick={() =>
+                                    openEditModal(
+                                      record
+                                    )
+                                  }
+                                >
+                                  Edit
+                                </button>
+
+                                <button
+                                  className="delete-button"
+                                  onClick={() =>
+                                    handleDelete(
+                                      record.payroll_id
+                                    )
+                                  }
+                                >
+                                  Delete
+                                </button>
+                              </>
+                            )}
+
+                          </div>
+
+                        </td>
+
                       </tr>
 
                     )
@@ -1986,6 +2068,388 @@ export default function PayrollPage() {
         </div>
 
       </main>
+
+      {/* VIEW MODAL - HR STAFF + ADMIN */}
+      {showViewModal && viewingPayroll && (
+
+        <div
+          className="modal-overlay"
+          onClick={
+            closeViewModal
+          }
+        >
+
+          <div
+            className="modal"
+            onClick={(e) =>
+              e.stopPropagation()
+            }
+          >
+
+            <div className="modal-header">
+
+              <div>
+
+                <h2>
+                  Payroll Information
+                </h2>
+
+                <p>
+                  View employee payroll
+                  details.
+                </p>
+
+              </div>
+
+              <button
+                className="close-button"
+                onClick={
+                  closeViewModal
+                }
+              >
+                ×
+              </button>
+
+            </div>
+
+            <div className="form-grid">
+
+              {/* EMPLOYEE */}
+              <div className="form-group">
+
+                <label>
+                  Employee
+                </label>
+
+                <div className="calculated-field">
+                  {
+                    viewingPayroll.employee_name
+                  }
+                </div>
+
+              </div>
+
+              {/* EMPLOYEE ID */}
+              <div className="form-group">
+
+                <label>
+                  Employee ID
+                </label>
+
+                <div className="calculated-field">
+                  {
+                    viewingPayroll.employee_id
+                  }
+                </div>
+
+              </div>
+
+              {/* MONTHLY BASIC */}
+              <div className="form-group">
+
+                <label>
+                  Monthly Basic Salary
+                </label>
+
+                <div className="calculated-field">
+                  {formatCurrency(
+                    viewingPayroll.basic_salary
+                  )}
+                </div>
+
+              </div>
+
+              {/* PAY PERIOD */}
+              <div className="form-group">
+
+                <label>
+                  Pay Period
+                </label>
+
+                <div className="calculated-field">
+                  {
+                    viewingPayroll.pay_period
+                  }
+                </div>
+
+              </div>
+
+              {/* OVERTIME */}
+              <div className="form-group">
+
+                <label>
+                  Overtime
+                </label>
+
+                <div className="calculated-field">
+                  {formatCurrency(
+                    viewingPayroll.overtime
+                  )}
+                </div>
+
+                <small className="calculation-note">
+                  Automatically calculated
+                  from attendance.
+                </small>
+
+              </div>
+
+              {/* PRESENT DAYS */}
+              <div className="form-group">
+
+                <label>
+                  Present Days
+                </label>
+
+                <div className="calculated-field">
+                  {
+                    viewingPayroll.present_days ??
+                    0
+                  }
+                </div>
+
+              </div>
+
+              {/* ABSENT DAYS */}
+              <div className="form-group">
+
+                <label>
+                  Absent Days
+                </label>
+
+                <div className="calculated-field">
+                  {
+                    viewingPayroll.absent_days ??
+                    0
+                  }
+                </div>
+
+              </div>
+
+              {/* LATE DAYS */}
+              <div className="form-group">
+
+                <label>
+                  Late Days
+                </label>
+
+                <div className="calculated-field">
+                  {
+                    viewingPayroll.late_days ??
+                    0
+                  }
+                </div>
+
+              </div>
+
+              {/* ATTENDANCE DEDUCTION */}
+              <div className="form-group">
+
+                <label>
+                  Attendance Deduction
+                </label>
+
+                <div className="calculated-field">
+                  {formatCurrency(
+                    viewingPayroll.attendance_deduction ??
+                      0
+                  )}
+                </div>
+
+              </div>
+
+              {/* GROSS */}
+              <div className="form-group">
+
+                <label>
+                  Gross Salary
+                </label>
+
+                <div className="calculated-field">
+                  {formatCurrency(
+                    viewingPayroll.gross_salary
+                  )}
+                </div>
+
+              </div>
+
+              {/* SSS */}
+              <div className="form-group">
+
+                <label>
+                  SSS
+                </label>
+
+                <div className="calculated-field">
+                  {formatCurrency(
+                    viewingPayroll.sss
+                  )}
+                </div>
+
+              </div>
+
+              {/* PHILHEALTH */}
+              <div className="form-group">
+
+                <label>
+                  PhilHealth
+                </label>
+
+                <div className="calculated-field">
+                  {formatCurrency(
+                    viewingPayroll.philhealth
+                  )}
+                </div>
+
+              </div>
+
+              {/* PAG-IBIG */}
+              <div className="form-group">
+
+                <label>
+                  Pag-IBIG
+                </label>
+
+                <div className="calculated-field">
+                  {formatCurrency(
+                    viewingPayroll.pag_ibig
+                  )}
+                </div>
+
+              </div>
+
+              {/* OTHER DEDUCTIONS */}
+              <div className="form-group">
+
+                <label>
+                  Other Deductions
+                </label>
+
+                <div className="calculated-field">
+                  {formatCurrency(
+                    viewingPayroll.deductions
+                  )}
+                </div>
+
+              </div>
+
+              {/* TOTAL DEDUCTIONS */}
+              <div className="form-group">
+
+                <label>
+                  Total Deductions
+                </label>
+
+                <div className="calculated-field">
+                  {formatCurrency(
+                    Number(
+                      viewingPayroll.sss ||
+                        0
+                    ) +
+                      Number(
+                        viewingPayroll.philhealth ||
+                          0
+                      ) +
+                      Number(
+                        viewingPayroll.pag_ibig ||
+                          0
+                      ) +
+                      Number(
+                        viewingPayroll.deductions ||
+                          0
+                      ) +
+                      Number(
+                        viewingPayroll.attendance_deduction ||
+                          0
+                      )
+                  )}
+                </div>
+
+              </div>
+
+              {/* NET SALARY */}
+              <div className="form-group">
+
+                <label>
+                  Net Salary
+                </label>
+
+                <div className="calculated-field net-salary-field">
+                  {formatCurrency(
+                    viewingPayroll.net_salary
+                  )}
+                </div>
+
+              </div>
+
+              {/* 13TH MONTH */}
+              <div className="form-group">
+
+                <label>
+                  13th Month Pay
+                </label>
+
+                <div className="calculated-field net-salary-field">
+                  {formatCurrency(
+                    viewingPayroll[
+                      "13th_month_pay"
+                    ]
+                  )}
+                </div>
+
+              </div>
+
+              {/* STATUS */}
+              <div className="form-group">
+
+                <label>
+                  Payroll Status
+                </label>
+
+                <div className="calculated-field">
+                  {
+                    viewingPayroll.payroll_status
+                  }
+                </div>
+
+              </div>
+
+              {/* PAYMENT DATE */}
+              <div className="form-group">
+
+                <label>
+                  Payment Date
+                </label>
+
+                <div className="calculated-field">
+                  {formatPaymentDate(
+                    viewingPayroll.payment_date
+                  )}
+                </div>
+
+              </div>
+
+            </div>
+
+            <div className="modal-actions">
+
+              <button
+                type="button"
+                className="cancel-button"
+                onClick={
+                  closeViewModal
+                }
+              >
+                Close
+              </button>
+
+            </div>
+
+          </div>
+
+        </div>
+
+      )}
 
       {/* MODAL - ADMIN ONLY */}
       {showModal && isAdmin && (
@@ -2475,7 +2939,7 @@ export default function PayrollPage() {
                         {
                           form.absent_days
                         }
-                      </strong>
+                      </span>
 
                     </div>
 
@@ -2521,24 +2985,28 @@ export default function PayrollPage() {
                     Overtime
                   </label>
 
-                  <input
-                    type="number"
-                    name="overtime"
-                    min="0"
-                    step="0.01"
-                    value={
-                      form.overtime
-                    }
-                    onChange={
-                      handleOvertimeChange
-                    }
-                  />
+                  <div className="calculated-field">
+
+                    ₱
+                    {Number(
+                      form.overtime ||
+                        0
+                    ).toLocaleString(
+                      "en-PH",
+                      {
+                        minimumFractionDigits:
+                          2,
+                        maximumFractionDigits:
+                          2,
+                      }
+                    )}
+
+                  </div>
 
                   <small className="calculation-note">
-                    Enter overtime
-                    amount. Overtime is
-                    added to gross and
-                    net salary.
+                    Automatically calculated
+                    from Attendance. Overtime
+                    starts after 5:00 PM.
                   </small>
 
                 </div>
@@ -2658,7 +3126,7 @@ export default function PayrollPage() {
                         minimumFractionDigits:
                           2,
                         maximumFractionDigits:
-                          2,
+                          2
                       }
                     )}
 
