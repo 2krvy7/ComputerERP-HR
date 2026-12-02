@@ -110,10 +110,22 @@ if (typeof window !== "undefined" && !patched) {
         ? input.href
         : input.url;
 
-    // Convert local backend URL to deployed backend URL
-    if (url.startsWith(LOCAL)) {
-      url = API + "/" + url.slice(LOCAL.length).replace(/^\/+/, "");
+    const isLocalAPI = url.startsWith(LOCAL);
+    const isConfiguredAPI = url.startsWith(API);
 
+    // -----------------------------------------
+    // LOCAL BACKEND
+    // Convert local backend URL to deployed API
+    // -----------------------------------------
+    if (isLocalAPI) {
+      url = API + "/" + url.slice(LOCAL.length).replace(/^\/+/, "");
+    }
+
+    // -----------------------------------------
+    // HR API REQUEST
+    // Attach JWT token
+    // -----------------------------------------
+    if (isLocalAPI || isConfiguredAPI) {
       const headers = new Headers(init.headers);
 
       const token = localStorage.getItem(KEY);
@@ -128,6 +140,10 @@ if (typeof window !== "undefined" && !patched) {
       });
     }
 
+    // -----------------------------------------
+    // Other requests
+    // Leave them untouched
+    // -----------------------------------------
     return original(input, init);
   };
 }
