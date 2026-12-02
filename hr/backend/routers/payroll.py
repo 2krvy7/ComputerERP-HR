@@ -18,6 +18,10 @@ router = APIRouter(
 
 REGULAR_WORK_HOURS_PER_DAY = 8
 
+# Regular work schedule ends at 5:00 PM.
+# The Attendance router calculates overtime hours
+# based on Time Out being later than 5:00 PM.
+
 # Philippine ordinary-day overtime rate
 OVERTIME_RATE_MULTIPLIER = 1.25
 
@@ -178,8 +182,24 @@ def calculate_attendance(
             # ---------------------------------------------
             # OVERTIME
             # ---------------------------------------------
+            #
+            # Overtime is calculated from the employee's
+            # actual Time In / Time Out.
+            #
+            # The Attendance router determines the OT hours
+            # using the regular 5:00 PM end time.
+            #
+            # Only records with both Time In and Time Out
+            # can generate overtime.
+            #
+            # Absent and On Leave records have no overtime.
+            # ---------------------------------------------
 
-            if time_in is not None and time_out is not None:
+            if (
+                time_in is not None
+                and time_out is not None
+                and status in ("Present", "Late")
+            ):
 
                 from routers.attendance import calculate_overtime_hours
 
@@ -383,9 +403,18 @@ def calculate_payroll_values(
         # -------------------------------------------------
         # OVERTIME
         # -------------------------------------------------
+        #
+        # Overtime is automatically calculated from
+        # Attendance Time In / Time Out.
+        #
+        # The value passed through the overtime parameter
+        # is intentionally not used for calculation.
+        #
+        # This prevents HR from manually entering an OT
+        # amount that does not match the employee's
+        # actual attendance.
+        # -------------------------------------------------
 
-        # Automatically use OT hours calculated
-        # from Attendance.
         overtime_hours = attendance[
             "overtime_hours"
         ]
