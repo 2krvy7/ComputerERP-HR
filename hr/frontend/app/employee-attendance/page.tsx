@@ -26,6 +26,7 @@ type Attendance = {
   time_in: string | null;
   time_out: string | null;
   status: string;
+  overtime_hours?: number;
 };
 
 export default function EmployeeAttendancePage() {
