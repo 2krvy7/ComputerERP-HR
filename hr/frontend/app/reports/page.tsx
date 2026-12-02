@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import HRISSidebar from "@/components/HRISSidebar";
+import { getUser } from "@/components/AuthGate";
 import "./reports.css";
 
 const API = process.env.NEXT_PUBLIC_API_URL!;
@@ -60,7 +61,34 @@ export default function ReportsPage() {
   const [loading, setLoading] = useState(true);
   const [currentDate, setCurrentDate] = useState("");
 
+  // =========================
+  // RBAC
+  // =========================
+
+  const [hasAccess, setHasAccess] = useState(false);
+  const [checkingAccess, setCheckingAccess] = useState(true);
+
   useEffect(() => {
+    const user = getUser();
+
+    if (
+      user?.role === "SuperAdmin" ||
+      (
+        user?.department === "HR" &&
+        (user?.role === "Admin" || user?.role === "Staff")
+      )
+    ) {
+      setHasAccess(true);
+    }
+
+    setCheckingAccess(false);
+  }, []);
+
+  useEffect(() => {
+    if (!hasAccess) {
+      return;
+    }
+
     setCurrentDate(
       new Date().toLocaleDateString("en-PH", {
         weekday: "long",
@@ -71,7 +99,7 @@ export default function ReportsPage() {
     );
 
     fetchReports();
-  }, []);
+  }, [hasAccess]);
 
   const fetchReports = async () => {
     try {
@@ -120,6 +148,77 @@ export default function ReportsPage() {
       setLoading(false);
     }
   };
+
+  // =========================
+  // ACCESS CHECKING
+  // =========================
+
+  if (checkingAccess) {
+    return null;
+  }
+
+  if (!hasAccess) {
+    return (
+      <div
+        style={{
+          minHeight: "100vh",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: "#668d98",
+          fontFamily: "Inter, system-ui, sans-serif",
+        }}
+      >
+        <div
+          style={{
+            backgroundColor: "#ffffff",
+            color: "#24363b",
+            borderRadius: "1.2vw",
+            padding: "2vw",
+            textAlign: "center",
+          }}
+        >
+          <h2
+            style={{
+              margin: "0 0 0.6vw",
+              color: "#365f68",
+              fontSize: "1.3vw",
+            }}
+          >
+            No access
+          </h2>
+
+          <p
+            style={{
+              margin: "0 0 1.2vw",
+              fontSize: "0.95vw",
+            }}
+          >
+            Your account doesn't have access to HR Reports.
+          </p>
+
+          <button
+            type="button"
+            onClick={() => {
+              window.location.href = "/employee-dashboard";
+            }}
+            style={{
+              border: "none",
+              cursor: "pointer",
+              padding: "0.6vw 1.6vw",
+              borderRadius: "99vw",
+              fontSize: "0.9vw",
+              fontWeight: 600,
+              backgroundColor: "#365f68",
+              color: "#ffffff",
+            }}
+          >
+            Back to Dashboard
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   /* =========================
      CSV EXPORT HELPERS
