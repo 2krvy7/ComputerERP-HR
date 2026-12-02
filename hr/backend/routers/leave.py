@@ -1,7 +1,8 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from datetime import date
 from database import get_db_connection
+from auth import require_hr, require_admin
 
 router = APIRouter(
     prefix="/leave",
@@ -28,7 +29,7 @@ class LeaveUpdate(BaseModel):
 
 
 @router.get("/")
-def get_leaves():
+def get_leaves(user: dict = Depends(require_hr)):
     conn = None
     cursor = None
 
@@ -86,7 +87,10 @@ def get_leaves():
 
 
 @router.get("/{leave_id}")
-def get_leave(leave_id: int):
+def get_leave(
+    leave_id: int,
+    user: dict = Depends(require_hr)
+):
     conn = None
     cursor = None
 
@@ -152,6 +156,13 @@ def get_leave(leave_id: int):
 
 @router.post("/")
 def create_leave(leave: LeaveCreate):
+    """
+    Employee leave submission.
+
+    This endpoint is intentionally not protected by require_admin
+    because employees need to be able to submit their own leave requests.
+    """
+
     conn = None
     cursor = None
 
@@ -229,7 +240,11 @@ def create_leave(leave: LeaveCreate):
 
 
 @router.put("/{leave_id}")
-def update_leave(leave_id: int, leave: LeaveUpdate):
+def update_leave(
+    leave_id: int,
+    leave: LeaveUpdate,
+    user: dict = Depends(require_admin)
+):
     conn = None
     cursor = None
 
@@ -317,7 +332,10 @@ def update_leave(leave_id: int, leave: LeaveUpdate):
 
 
 @router.delete("/{leave_id}")
-def delete_leave(leave_id: int):
+def delete_leave(
+    leave_id: int,
+    user: dict = Depends(require_admin)
+):
     conn = None
     cursor = None
 
