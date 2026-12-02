@@ -38,6 +38,11 @@ export default function EmployeesPage() {
   // Current date
   const [currentDate, setCurrentDate] = useState("");
 
+  // View Employee Modal
+  const [showViewModal, setShowViewModal] = useState(false);
+  const [viewingEmployee, setViewingEmployee] =
+    useState<Employee | null>(null);
+
   // Edit Employee Modal
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingEmployeeId, setEditingEmployeeId] = useState<number | null>(
@@ -135,6 +140,15 @@ export default function EmployeesPage() {
     fetchEmployees();
     fetchPositions();
   }, []);
+
+  // =========================
+  // VIEW EMPLOYEE
+  // =========================
+
+  const handleViewClick = (employee: Employee) => {
+    setViewingEmployee(employee);
+    setShowViewModal(true);
+  };
 
   // =========================
   // EDIT EMPLOYEE
@@ -708,6 +722,17 @@ export default function EmployeesPage() {
 
                         <td>
                           <div className="actions">
+                            {/* VIEW - AVAILABLE TO HR STAFF AND HR ADMIN */}
+                            <button
+                              className="edit-button"
+                              onClick={() =>
+                                handleViewClick(employee)
+                              }
+                            >
+                              View
+                            </button>
+
+                            {/* ADMIN-ONLY ACTIONS */}
                             {isAdmin && (
                               <>
                                 <button
@@ -745,6 +770,184 @@ export default function EmployeesPage() {
           </div>
         </div>
       </main>
+
+      {/* =========================
+          VIEW EMPLOYEE MODAL
+      ========================= */}
+
+      {showViewModal && viewingEmployee && (
+        <div
+          className="modal-overlay"
+          onClick={() => {
+            setShowViewModal(false);
+            setViewingEmployee(null);
+          }}
+        >
+          <div
+            className="modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <div>
+                <h2>Employee Information</h2>
+
+                <p>
+                  View employee information and records
+                </p>
+              </div>
+
+              <button
+                className="close-button"
+                onClick={() => {
+                  setShowViewModal(false);
+                  setViewingEmployee(null);
+                }}
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="form-grid">
+              <div className="form-group">
+                <label>Employee ID</label>
+
+                <input
+                  type="text"
+                  value={viewingEmployee.employee_id}
+                  readOnly
+                />
+              </div>
+
+              <div className="form-group">
+                <label>User ID</label>
+
+                <input
+                  type="text"
+                  value={viewingEmployee.userid || "-"}
+                  readOnly
+                />
+              </div>
+
+              <div className="form-group">
+                <label>First Name</label>
+
+                <input
+                  type="text"
+                  value={viewingEmployee.first_name}
+                  readOnly
+                />
+              </div>
+
+              <div className="form-group">
+                <label>Last Name</label>
+
+                <input
+                  type="text"
+                  value={viewingEmployee.last_name}
+                  readOnly
+                />
+              </div>
+
+              <div className="form-group">
+                <label>Position</label>
+
+                <input
+                  type="text"
+                  value={getPositionName(
+                    viewingEmployee.position_id
+                  )}
+                  readOnly
+                />
+              </div>
+
+              <div className="form-group">
+                <label>Birth Date</label>
+
+                <input
+                  type="text"
+                  value={
+                    viewingEmployee.birth_date
+                      ? new Date(
+                          viewingEmployee.birth_date
+                        ).toLocaleDateString()
+                      : "-"
+                  }
+                  readOnly
+                />
+              </div>
+
+              <div className="form-group">
+                <label>Contact Number</label>
+
+                <input
+                  type="text"
+                  value={viewingEmployee.contact_no || "-"}
+                  readOnly
+                />
+              </div>
+
+              <div className="form-group">
+                <label>Email</label>
+
+                <input
+                  type="text"
+                  value={viewingEmployee.email || "-"}
+                  readOnly
+                />
+              </div>
+
+              <div className="form-group">
+                <label>Hire Date</label>
+
+                <input
+                  type="text"
+                  value={
+                    viewingEmployee.hire_date
+                      ? new Date(
+                          viewingEmployee.hire_date
+                        ).toLocaleDateString()
+                      : "-"
+                  }
+                  readOnly
+                />
+              </div>
+
+              <div className="form-group">
+                <label>Employment Status</label>
+
+                <input
+                  type="text"
+                  value={viewingEmployee.employment_status}
+                  readOnly
+                />
+              </div>
+
+              <div className="form-group">
+                <label>Address</label>
+
+                <input
+                  type="text"
+                  value={viewingEmployee.address || "-"}
+                  readOnly
+                />
+              </div>
+            </div>
+
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="cancel-button"
+                onClick={() => {
+                  setShowViewModal(false);
+                  setViewingEmployee(null);
+                }}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* =========================
           ARCHIVED EMPLOYEES MODAL
