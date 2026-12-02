@@ -313,6 +313,7 @@ tbody tr:hover {
   gap: 5px;
 }
 
+.view-button,
 .edit-button,
 .delete-button {
   border: none;
@@ -321,6 +322,15 @@ tbody tr:hover {
   font-size: 8px;
   cursor: pointer;
   font-weight: bold;
+}
+
+.view-button {
+  background: #eaf5f6;
+  color: #39717d;
+}
+
+.view-button:hover {
+  background: #dceef0;
 }
 
 .edit-button {

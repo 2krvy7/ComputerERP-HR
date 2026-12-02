@@ -1971,7 +1971,7 @@ export default function PayrollPage() {
 
                             {/* HR STAFF + ADMIN */}
                             <button
-                              className="view-btn"
+                              className="view-button"
                               onClick={() =>
                                 handleViewClick(
                                   record
