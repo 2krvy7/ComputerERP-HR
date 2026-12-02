@@ -108,36 +108,27 @@ export default function EmployeeLeavePage() {
           return;
         }
 
-        const loggedInUserId =
-          String(loggedInUser.sub);
-
         // ==========================
-        // GET EMPLOYEES
+        // GET CURRENT EMPLOYEE
         // ==========================
 
+        // IMPORTANT:
+        // /employees/ is HR-only.
+        // /employees/me returns only
+        // the logged-in employee.
         const employeeResponse =
           await fetch(
-            `${API}/employees/`
+            `${API}/employees/me`
           );
 
         if (!employeeResponse.ok) {
           throw new Error(
-            "Failed to fetch employees"
+            "Failed to fetch employee information"
           );
         }
 
-        const employees: Employee[] =
+        const currentEmployee: Employee =
           await employeeResponse.json();
-
-        // Find the employee connected
-        // to the logged-in UserID
-        const currentEmployee =
-          employees.find(
-            (emp) =>
-              String(
-                emp.userid ?? ""
-              ) === loggedInUserId
-          );
 
         if (!currentEmployee) {
           console.error(
@@ -152,18 +143,17 @@ export default function EmployeeLeavePage() {
 
         setEmployee(currentEmployee);
 
-        const currentEmployeeId =
-          Number(
-            currentEmployee.employee_id
-          );
-
         // ==========================
-        // GET LEAVE RECORDS
+        // GET MY LEAVE RECORDS
         // ==========================
 
+        // IMPORTANT:
+        // /leave/ is HR-only.
+        // /leave/me returns only the
+        // logged-in employee's records.
         const leaveResponse =
           await fetch(
-            `${API}/leave/`
+            `${API}/leave/me`
           );
 
         if (!leaveResponse.ok) {
@@ -175,17 +165,8 @@ export default function EmployeeLeavePage() {
         const data: Leave[] =
           await leaveResponse.json();
 
-        // Only show leave records
-        // belonging to the logged-in employee
-        const myLeaves =
-          data.filter(
-            (record) =>
-              Number(
-                record.employee_id
-              ) === currentEmployeeId
-          );
+        setLeaves(data);
 
-        setLeaves(myLeaves);
       } catch (error) {
         console.error(
           "Error fetching leave records:",
@@ -264,6 +245,9 @@ export default function EmployeeLeavePage() {
           employee.employee_id
         );
 
+      // Keep POST /leave/ unchanged.
+      // This endpoint is used to submit
+      // a new employee leave request.
       const response =
         await fetch(
           `${API}/leave/`,
@@ -328,6 +312,7 @@ export default function EmployeeLeavePage() {
       // Refresh the employee's
       // leave records
       await fetchEmployeeAndLeaves();
+
     } catch (error) {
       console.error(
         "Error submitting leave request:",
@@ -339,6 +324,7 @@ export default function EmployeeLeavePage() {
           ? error.message
           : "Failed to submit leave request."
       );
+
     } finally {
       setSaving(false);
     }
