@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import HRISSidebar from "@/components/HRISSidebar";
+import { getUser } from "@/components/AuthGate";
 import "./leave.css";
 
 type Leave = {
@@ -29,7 +30,18 @@ export default function LeavePage() {
 
   const [actionLoading, setActionLoading] = useState<number | null>(null);
 
+  const [isAdmin, setIsAdmin] = useState(false);
+
   useEffect(() => {
+    const user = getUser();
+
+    if (
+      user?.role === "Admin" ||
+      user?.role === "SuperAdmin"
+    ) {
+      setIsAdmin(true);
+    }
+
     setCurrentDate(
       new Date().toLocaleDateString("en-US", {
         weekday: "long",
@@ -59,12 +71,21 @@ export default function LeavePage() {
     }
   };
 
+  // =========================
   // APPROVE OR REJECT LEAVE
+  // =========================
+
   const updateLeaveStatus = async (
     leave: Leave,
     newStatus: "Approved" | "Rejected"
   ) => {
-    const action = newStatus === "Approved" ? "approve" : "reject";
+    // HR Staff cannot approve or reject
+    if (!isAdmin) return;
+
+    const action =
+      newStatus === "Approved"
+        ? "approve"
+        : "reject";
 
     const confirmAction = confirm(
       `Are you sure you want to ${action} this leave request?`
@@ -110,7 +131,10 @@ export default function LeavePage() {
 
       await fetchLeaves();
     } catch (error) {
-      console.error(`Error trying to ${action} leave:`, error);
+      console.error(
+        `Error trying to ${action} leave:`,
+        error
+      );
 
       alert("Could not connect to the backend.");
     } finally {
@@ -119,9 +143,14 @@ export default function LeavePage() {
   };
 
   const filteredLeaves = leaves.filter((leave) => {
-    const employeeName = leave.employee_name || "";
-    const leaveType = leave.leave_type || "";
-    const status = leave.status || "";
+    const employeeName =
+      leave.employee_name || "";
+
+    const leaveType =
+      leave.leave_type || "";
+
+    const status =
+      leave.status || "";
 
     const matchesSearch =
       employeeName
@@ -146,22 +175,33 @@ export default function LeavePage() {
     );
   });
 
-  const totalRequests = leaves.length;
+  const totalRequests =
+    leaves.length;
 
-  const pendingCount = leaves.filter(
-    (leave) => leave.status === "Pending"
-  ).length;
+  const pendingCount =
+    leaves.filter(
+      (leave) =>
+        leave.status === "Pending"
+    ).length;
 
-  const approvedCount = leaves.filter(
-    (leave) => leave.status === "Approved"
-  ).length;
+  const approvedCount =
+    leaves.filter(
+      (leave) =>
+        leave.status === "Approved"
+    ).length;
 
-  const rejectedCount = leaves.filter(
-    (leave) => leave.status === "Rejected"
-  ).length;
+  const rejectedCount =
+    leaves.filter(
+      (leave) =>
+        leave.status === "Rejected"
+    ).length;
 
-  const getStatusClass = (status: string) => {
-    switch (status.toLowerCase()) {
+  const getStatusClass = (
+    status: string
+  ) => {
+    switch (
+      status.toLowerCase()
+    ) {
       case "approved":
         return "status-approved";
 
@@ -176,34 +216,60 @@ export default function LeavePage() {
     }
   };
 
-  const getInitials = (name: string) => {
-    const parts = name.trim().split(" ");
+  const getInitials = (
+    name: string
+  ) => {
+    const parts =
+      name.trim().split(" ");
 
     if (parts.length >= 2) {
       return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
     }
 
-    return name.substring(0, 2).toUpperCase();
+    return name
+      .substring(0, 2)
+      .toUpperCase();
   };
 
-  const formatDate = (date: string) => {
+  const formatDate = (
+    date: string
+  ) => {
     if (!date) return "—";
 
-    const dateOnly = String(date).substring(0, 10);
-    const parts = dateOnly.split("-");
+    const dateOnly =
+      String(date).substring(
+        0,
+        10
+      );
+
+    const parts =
+      dateOnly.split("-");
 
     if (parts.length === 3) {
-      const year = Number(parts[0]);
-      const month = Number(parts[1]);
-      const day = Number(parts[2]);
+      const year =
+        Number(parts[0]);
 
-      const localDate = new Date(year, month - 1, day);
+      const month =
+        Number(parts[1]);
 
-      return localDate.toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      });
+      const day =
+        Number(parts[2]);
+
+      const localDate =
+        new Date(
+          year,
+          month - 1,
+          day
+        );
+
+      return localDate.toLocaleDateString(
+        "en-US",
+        {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        }
+      );
     }
 
     return date;
@@ -220,8 +286,11 @@ export default function LeavePage() {
 
         {/* PAGE HEADER */}
         <div className="page-header">
+
           <div>
-            <h1>Leave Management</h1>
+            <h1>
+              Leave Management
+            </h1>
 
             <p>
               Review and manage employee leave requests
@@ -231,53 +300,82 @@ export default function LeavePage() {
           <div className="current-date">
             {currentDate}
           </div>
+
         </div>
 
         {/* STATISTICS */}
         <div className="stats-grid">
 
           <div className="stat-card">
+
             <div className="stat-icon blue">
               📋
             </div>
 
             <div>
-              <span>Total Requests</span>
-              <strong>{totalRequests}</strong>
+              <span>
+                Total Requests
+              </span>
+
+              <strong>
+                {totalRequests}
+              </strong>
             </div>
+
           </div>
 
           <div className="stat-card">
+
             <div className="stat-icon orange">
               ⏳
             </div>
 
             <div>
-              <span>Pending</span>
-              <strong>{pendingCount}</strong>
+              <span>
+                Pending
+              </span>
+
+              <strong>
+                {pendingCount}
+              </strong>
             </div>
+
           </div>
 
           <div className="stat-card">
+
             <div className="stat-icon green">
               ✓
             </div>
 
             <div>
-              <span>Approved</span>
-              <strong>{approvedCount}</strong>
+              <span>
+                Approved
+              </span>
+
+              <strong>
+                {approvedCount}
+              </strong>
             </div>
+
           </div>
 
           <div className="stat-card">
+
             <div className="stat-icon red">
               ✕
             </div>
 
             <div>
-              <span>Rejected</span>
-              <strong>{rejectedCount}</strong>
+              <span>
+                Rejected
+              </span>
+
+              <strong>
+                {rejectedCount}
+              </strong>
             </div>
+
           </div>
 
         </div>
@@ -286,38 +384,51 @@ export default function LeavePage() {
         <section className="record-card">
 
           <div className="record-header">
+
             <div>
-              <h2>Leave Requests</h2>
+              <h2>
+                Leave Requests
+              </h2>
 
               <p>
                 Review employee leave applications and
                 approve or reject requests
               </p>
             </div>
+
           </div>
 
           {/* FILTERS */}
           <div className="filters">
 
             <div className="search-box">
-              <span>⌕</span>
+
+              <span>
+                ⌕
+              </span>
 
               <input
                 type="text"
                 placeholder="Search employee or leave type..."
                 value={search}
                 onChange={(e) =>
-                  setSearch(e.target.value)
+                  setSearch(
+                    e.target.value
+                  )
                 }
               />
+
             </div>
 
             <select
               value={statusFilter}
               onChange={(e) =>
-                setStatusFilter(e.target.value)
+                setStatusFilter(
+                  e.target.value
+                )
               }
             >
+
               <option value="All">
                 All Status
               </option>
@@ -333,14 +444,18 @@ export default function LeavePage() {
               <option value="Rejected">
                 Rejected
               </option>
+
             </select>
 
             <select
               value={leaveTypeFilter}
               onChange={(e) =>
-                setLeaveTypeFilter(e.target.value)
+                setLeaveTypeFilter(
+                  e.target.value
+                )
               }
             >
+
               <option value="All">
                 All Leave Types
               </option>
@@ -364,6 +479,7 @@ export default function LeavePage() {
               <option value="Paternity Leave">
                 Paternity Leave
               </option>
+
             </select>
 
           </div>
@@ -374,165 +490,239 @@ export default function LeavePage() {
             <table>
 
               <thead>
+
                 <tr>
-                  <th>EMPLOYEE</th>
-                  <th>LEAVE TYPE</th>
-                  <th>START DATE</th>
-                  <th>END DATE</th>
-                  <th>REASON</th>
-                  <th>STATUS</th>
-                  <th>ACTIONS</th>
+                  <th>
+                    EMPLOYEE
+                  </th>
+
+                  <th>
+                    LEAVE TYPE
+                  </th>
+
+                  <th>
+                    START DATE
+                  </th>
+
+                  <th>
+                    END DATE
+                  </th>
+
+                  <th>
+                    REASON
+                  </th>
+
+                  <th>
+                    STATUS
+                  </th>
+
+                  <th>
+                    ACTIONS
+                  </th>
                 </tr>
+
               </thead>
 
               <tbody>
 
                 {loading ? (
+
                   <tr>
+
                     <td
                       colSpan={7}
                       className="empty-message"
                     >
                       Loading leave requests...
                     </td>
+
                   </tr>
 
                 ) : filteredLeaves.length === 0 ? (
+
                   <tr>
+
                     <td
                       colSpan={7}
                       className="empty-message"
                     >
                       No leave requests found.
                     </td>
+
                   </tr>
 
                 ) : (
-                  filteredLeaves.map((leave) => (
 
-                    <tr key={leave.leave_id}>
+                  filteredLeaves.map(
+                    (leave) => (
 
-                      {/* EMPLOYEE */}
-                      <td>
-                        <div className="employee-cell">
+                      <tr
+                        key={
+                          leave.leave_id
+                        }
+                      >
 
-                          <div className="employee-avatar">
-                            {getInitials(
-                              leave.employee_name
-                            )}
-                          </div>
+                        {/* EMPLOYEE */}
+                        <td>
 
-                          <div>
-                            <strong>
-                              {leave.employee_name}
-                            </strong>
+                          <div className="employee-cell">
 
-                            <span>
-                              Employee #
-                              {leave.employee_id}
-                            </span>
-                          </div>
+                            <div className="employee-avatar">
 
-                        </div>
-                      </td>
+                              {getInitials(
+                                leave.employee_name
+                              )}
 
-                      {/* LEAVE TYPE */}
-                      <td>
-                        {leave.leave_type}
-                      </td>
+                            </div>
 
-                      {/* START DATE */}
-                      <td>
-                        {formatDate(
-                          leave.start_date
-                        )}
-                      </td>
+                            <div>
 
-                      {/* END DATE */}
-                      <td>
-                        {formatDate(
-                          leave.end_date
-                        )}
-                      </td>
+                              <strong>
+                                {
+                                  leave.employee_name
+                                }
+                              </strong>
 
-                      {/* REASON */}
-                      <td>
-                        <span className="reason-text">
-                          {leave.reason || "—"}
-                        </span>
-                      </td>
+                              <span>
+                                Employee #
+                                {
+                                  leave.employee_id
+                                }
+                              </span>
 
-                      {/* STATUS */}
-                      <td>
-                        <span
-                          className={`status-pill ${getStatusClass(
-                            leave.status
-                          )}`}
-                        >
-                          {leave.status}
-                        </span>
-                      </td>
-
-                      {/* ACTIONS */}
-                      <td>
-
-                        {leave.status === "Pending" ? (
-
-                          <div className="actions">
-
-                            <button
-                              className="approve-btn"
-                              onClick={() =>
-                                updateLeaveStatus(
-                                  leave,
-                                  "Approved"
-                                )
-                              }
-                              disabled={
-                                actionLoading ===
-                                leave.leave_id
-                              }
-                            >
-                              {actionLoading ===
-                              leave.leave_id
-                                ? "Processing..."
-                                : "Approve"}
-                            </button>
-
-                            <button
-                              className="reject-btn"
-                              onClick={() =>
-                                updateLeaveStatus(
-                                  leave,
-                                  "Rejected"
-                                )
-                              }
-                              disabled={
-                                actionLoading ===
-                                leave.leave_id
-                              }
-                            >
-                              {actionLoading ===
-                              leave.leave_id
-                                ? "Processing..."
-                                : "Reject"}
-                            </button>
+                            </div>
 
                           </div>
 
-                        ) : (
+                        </td>
 
-                          <span className="no-action">
-                            No action needed
+                        {/* LEAVE TYPE */}
+                        <td>
+                          {
+                            leave.leave_type
+                          }
+                        </td>
+
+                        {/* START DATE */}
+                        <td>
+                          {formatDate(
+                            leave.start_date
+                          )}
+                        </td>
+
+                        {/* END DATE */}
+                        <td>
+                          {formatDate(
+                            leave.end_date
+                          )}
+                        </td>
+
+                        {/* REASON */}
+                        <td>
+
+                          <span className="reason-text">
+
+                            {
+                              leave.reason ||
+                              "—"
+                            }
+
                           </span>
 
-                        )}
+                        </td>
 
-                      </td>
+                        {/* STATUS */}
+                        <td>
 
-                    </tr>
+                          <span
+                            className={`status-pill ${getStatusClass(
+                              leave.status
+                            )}`}
+                          >
+                            {
+                              leave.status
+                            }
+                          </span>
 
-                  ))
+                        </td>
+
+                        {/* ACTIONS */}
+                        <td>
+
+                          {leave.status ===
+                          "Pending" ? (
+
+                            isAdmin ? (
+
+                              <div className="actions">
+
+                                <button
+                                  className="approve-btn"
+                                  onClick={() =>
+                                    updateLeaveStatus(
+                                      leave,
+                                      "Approved"
+                                    )
+                                  }
+                                  disabled={
+                                    actionLoading ===
+                                    leave.leave_id
+                                  }
+                                >
+                                  {
+                                    actionLoading ===
+                                    leave.leave_id
+                                      ? "Processing..."
+                                      : "Approve"
+                                  }
+                                </button>
+
+                                <button
+                                  className="reject-btn"
+                                  onClick={() =>
+                                    updateLeaveStatus(
+                                      leave,
+                                      "Rejected"
+                                    )
+                                  }
+                                  disabled={
+                                    actionLoading ===
+                                    leave.leave_id
+                                  }
+                                >
+                                  {
+                                    actionLoading ===
+                                    leave.leave_id
+                                      ? "Processing..."
+                                      : "Reject"
+                                  }
+                                </button>
+
+                              </div>
+
+                            ) : (
+
+                              <span className="no-action">
+                                View only
+                              </span>
+
+                            )
+
+                          ) : (
+
+                            <span className="no-action">
+                              No action needed
+                            </span>
+
+                          )}
+
+                        </td>
+
+                      </tr>
+
+                    )
+                  )
+
                 )}
 
               </tbody>
