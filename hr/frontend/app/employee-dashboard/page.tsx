@@ -70,11 +70,13 @@ export default function EmployeeDashboard() {
   const [todayString, setTodayString] = useState("");
 
   /*
-   * Fetch the employee first.
+   * Fetch the logged-in employee.
    *
-   * This is intentionally separate from attendance,
-   * leave, and payroll so the dashboard does not stay
-   * blank while waiting for all four API requests.
+   * This uses /employees/me instead of /employees/.
+   *
+   * /employees/ is HR-only.
+   * /employees/me allows a logged-in employee to
+   * retrieve only their own EmployeeRecords row.
    */
   const fetchEmployee = async () => {
     try {
@@ -86,32 +88,22 @@ export default function EmployeeDashboard() {
         );
       }
 
-      // JWT "sub" contains the UserID.
-      const loggedInUserId = String(loggedInUser.sub);
-
-      const response = await fetch(`${API}/employees/`);
+      const response = await fetch(
+        `${API}/employees/me`
+      );
 
       if (!response.ok) {
         throw new Error(
-          `Failed to load employees. Status: ${response.status}`
+          `Failed to load employee information. Status: ${response.status}`
         );
       }
 
-      const employeesData: Employee[] =
+      const currentEmployee: Employee =
         await response.json();
-
-      /*
-       * Find the EmployeeRecords row belonging
-       * to the logged-in UserID.
-       */
-      const currentEmployee = employeesData.find(
-        (emp: Employee) =>
-          String(emp.userid ?? "") === loggedInUserId
-      );
 
       if (!currentEmployee) {
         throw new Error(
-          `Employee record not found for UserID ${loggedInUserId}.`
+          "Employee record not found."
         );
       }
 
