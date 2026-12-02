@@ -51,14 +51,14 @@ export default function EmployeeSidebar({
 }: Props) {
   const pathname = usePathname();
   const [hovered, setHovered] = useState<string | null>(null);
-  const [hoverUser, setHoverUser] = useState(false);
+  const [hoverAccount, setHoverAccount] = useState(false);
   const [hoverLogout, setHoverLogout] = useState(false);
 
   const [displayUsername, setDisplayUsername] = useState(username);
   const [displayRole, setDisplayRole] = useState(role);
 
   // ==========================
-  // SESSION INFO (from token)
+  // SESSION INFO
   // ==========================
 
   useEffect(() => {
@@ -134,16 +134,32 @@ export default function EmployeeSidebar({
         fontFamily: "Inter, system-ui, sans-serif",
       }}
     >
-      {/* Logo + title */}
-      <div
+      {/* Your Account */}
+      <Link
+        href="/employee-profile"
+        onMouseEnter={() => setHoverAccount(true)}
+        onMouseLeave={() => setHoverAccount(false)}
         style={{
+          height: "4.2vw",
+          borderRadius: "1vw",
           display: "flex",
           alignItems: "center",
-          gap: "0.65vw",
-          paddingLeft: "1.04vw",
+          gap: "0.9vw",
+          padding: "0 1.2vw",
+          textDecoration: "none",
+          color: pathname?.startsWith("/employee-profile")
+            ? COLORS.sidebar
+            : "white",
+          backgroundColor: pathname?.startsWith("/employee-profile")
+            ? "#ffffff"
+            : hoverAccount
+              ? COLORS.light
+              : "transparent",
+          transition: "background-color 0.15s",
           marginBottom: "1.15vw",
         }}
       >
+        {/* User profile logo */}
         <div
           style={{
             width: "2.65vw",
@@ -155,61 +171,47 @@ export default function EmployeeSidebar({
             alignItems: "center",
             justifyContent: "center",
             color: COLORS.sidebar,
-            fontSize: "0.65vw",
-            fontWeight: 700,
           }}
         >
-          HR
+          <CircleUser
+            style={{
+              width: "1.55vw",
+              height: "1.55vw",
+            }}
+          />
         </div>
 
-        <span
+        {/* Account information */}
+        <div
           style={{
-            fontSize: "0.85vw",
-            fontWeight: 700,
-            whiteSpace: "nowrap",
+            display: "flex",
+            flexDirection: "column",
+            minWidth: 0,
+            lineHeight: 1.3,
           }}
         >
-          HRIS & PAYROLL
-        </span>
-      </div>
+          <span
+            style={{
+              fontSize: "0.78vw",
+              fontWeight: 700,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Your Account
+          </span>
 
-      {/* Your Account */}
-      <Link
-        href="/employee-profile"
-        onMouseEnter={() => setHoverUser(true)}
-        onMouseLeave={() => setHoverUser(false)}
-        style={{
-          height: "3.15vw",
-          borderRadius: "99vw",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          fontSize: "0.75vw",
-          fontWeight: 500,
-          textDecoration: "none",
-          color: pathname?.startsWith("/employee-profile")
-            ? COLORS.sidebar
-            : "white",
-          backgroundColor: pathname?.startsWith("/employee-profile")
-            ? "#ffffff"
-            : hoverUser
-              ? COLORS.light
-              : "transparent",
-          transition: "background-color 0.15s",
-          position: "relative",
-          marginBottom: "0.5vw",
-        }}
-      >
-        <CircleUser
-          style={{
-            position: "absolute",
-            left: "1.5vw",
-            width: "1.65vw",
-            height: "1.65vw",
-          }}
-        />
-
-        Your Account
+          <span
+            style={{
+              fontSize: "0.52vw",
+              opacity: 0.8,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {displayUsername}
+          </span>
+        </div>
       </Link>
 
       {/* Navigation */}
@@ -264,73 +266,8 @@ export default function EmployeeSidebar({
         })}
       </nav>
 
-      {/* Push user section to bottom */}
+      {/* Push logout to bottom */}
       <div style={{ flexGrow: 1 }} />
-
-      {/* User card */}
-      <div
-        onMouseEnter={() => setHoverUser(true)}
-        onMouseLeave={() => setHoverUser(false)}
-        style={{
-          height: "5.2vw",
-          borderRadius: "1vw",
-          backgroundColor: COLORS.light,
-          display: "flex",
-          alignItems: "center",
-          gap: "1vw",
-          padding: "0 1.64vw",
-          color: "white",
-          filter: hoverUser ? "brightness(1.08)" : "none",
-          transition: "filter 0.15s",
-        }}
-      >
-        <CircleUser
-          style={{
-            width: "1.5vw",
-            height: "1.5vw",
-            flexShrink: 0,
-          }}
-        />
-
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            lineHeight: 1.3,
-            minWidth: 0,
-          }}
-        >
-          <span
-            style={{
-              fontSize: "0.78vw",
-              fontWeight: 600,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {displayUsername}
-          </span>
-
-          <span
-            style={{
-              fontSize: "0.5vw",
-              opacity: 0.8,
-            }}
-          >
-            {userId}
-          </span>
-
-          <span
-            style={{
-              fontSize: "0.5vw",
-              opacity: 0.8,
-            }}
-          >
-            {displayRole}
-          </span>
-        </div>
-      </div>
 
       {/* Logout */}
       <button
@@ -339,7 +276,6 @@ export default function EmployeeSidebar({
         onMouseEnter={() => setHoverLogout(true)}
         onMouseLeave={() => setHoverLogout(false)}
         style={{
-          marginTop: "0.65vw",
           height: "3vw",
           borderRadius: "1vw",
           backgroundColor: COLORS.light,
