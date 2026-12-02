@@ -124,6 +124,14 @@ body {
 }
 
 /* =========================
+   PAYROLL CARD POSITIONING
+========================= */
+
+.dashboard-grid .employee-card:last-child {
+  position: relative;
+}
+
+/* =========================
    FIXED RECENT EMPLOYEES CARD
 ========================= */
 
@@ -412,9 +420,11 @@ tbody tr:hover {
   border: 1px solid #dbeaec;
   border-radius: 12px;
   padding: 12px;
-  margin: 0 0 15px auto;
+  margin: 0;
   box-shadow: 0 4px 15px rgba(39, 82, 91, 0.08);
-  position: relative;
+  position: absolute;
+  top: 80px;
+  right: 20px;
   z-index: 20;
 }
 
