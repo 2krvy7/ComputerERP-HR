@@ -50,6 +50,11 @@ type ItemWithEligibilityFields = SalesOrderItem & {
   status?: string | boolean | number | null;
 };
 
+type OrderCatalogItem = SalesOrderItem & {
+  Price?: number | string | null;
+  minimum_selling_price?: number | string | null;
+};
+
 const PAGE_SIZE = 10;
 
 const isEligibleFinishedItem = (item: SalesOrderItem) => {
@@ -85,6 +90,16 @@ const money = (amount: string | number) =>
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
+
+const getItemPrice = (
+  item: OrderCatalogItem | undefined
+): number | null => {
+  if (!item || item.Price == null) return null;
+
+  const price = Number(item.Price);
+
+  return Number.isFinite(price) && price >= 0 ? price : null;
+};
 
 const formatDate = (value: string | null | undefined) => {
   if (!value) return "—";
@@ -134,9 +149,9 @@ export default function OrdersPage({
 
   const [orders, setOrders] = useState<SalesOrder[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
-  const [items, setItems] = useState<SalesOrderItem[]>([]);
+  const [items, setItems] = useState<OrderCatalogItem[]>([]);
   const [itemCatalog, setItemCatalog] = useState<
-    Record<number, SalesOrderItem>
+    Record<number, OrderCatalogItem>
   >({});
 
   const [search, setSearch] = useState("");
@@ -467,6 +482,43 @@ export default function OrdersPage({
 
   const hasStockIssues = stockIssues.length > 0;
 
+  const currentTaxRate =
+    taxType === "VAT"
+      ? 12
+      : taxType === "Custom"
+        ? Number(customTaxRate) || 0
+        : 0;
+
+  const installmentInterestRate =
+    installmentMonths === 3
+      ? 3
+      : installmentMonths === 6
+        ? 5
+        : installmentMonths === 12
+          ? 10
+          : 0;
+
+  const estimatedSubtotal = lines.reduce((total, line) => {
+    const item = itemCatalog[line.IM_ID];
+    const unitPrice = getItemPrice(item);
+
+    if (unitPrice === null) return total;
+
+    const discountedPrice =
+      unitPrice * (1 - line.discount / 100);
+
+    return total + discountedPrice * line.quantity;
+  }, 0);
+
+  const estimatedInterest =
+    estimatedSubtotal * (installmentInterestRate / 100);
+
+  const estimatedTax =
+    estimatedSubtotal * (currentTaxRate / 100);
+
+  const estimatedTotal =
+    estimatedSubtotal + estimatedInterest + estimatedTax;
+
   function updateLineById(
     lineId: number,
     changes: Partial<OrderLine>
@@ -601,6 +653,20 @@ export default function OrdersPage({
       setError(
         "Please select Active Finished Goods items, whole-number quantities, and discounts between 0 and 100%."
       );
+      return;
+    }
+
+    const unpricedItem = lines.find(
+      (line) => getItemPrice(itemCatalog[line.IM_ID]) === null
+    );
+
+    if (unpricedItem) {
+      const item = itemCatalog[unpricedItem.IM_ID];
+
+      setError(
+        `${item?.Item_Name ?? "Selected item"} has no selling price. Please update it in Selling Price Management before submitting the order.`
+      );
+
       return;
     }
 
@@ -1013,9 +1079,8 @@ export default function OrdersPage({
                   Active Finished Goods Stock
                 </h2>
                 <p className="mt-1 text-sm text-slate-600">
-                  View the latest available stock for each active finished
-                  goods item. Minimum selling prices are currently unavailable
-                  from Finance.
+                  View the latest available stock and selling price for each
+                  active finished goods item.
                 </p>
               </div>
 
@@ -1072,7 +1137,7 @@ export default function OrdersPage({
               </div>
             ) : (
               <div className="overflow-x-auto rounded-lg border border-[#D1D5DB] bg-white">
-                <table className="w-full min-w-[650px] text-left text-sm">
+                <table className="w-full min-w-[750px] text-left text-sm">
                   <thead className="bg-[#D1D5DB] text-xs uppercase tracking-wide text-slate-700">
                     <tr>
                       <th className="px-4 py-3">Item</th>
@@ -1082,7 +1147,7 @@ export default function OrdersPage({
                       </th>
                       <th className="px-4 py-3">Unit</th>
                       <th className="px-4 py-3 text-right">
-                        Minimum Selling Price
+                        Selling Price
                       </th>
                     </tr>
                   </thead>
@@ -1090,6 +1155,7 @@ export default function OrdersPage({
                   <tbody className="divide-y divide-[#D1D5DB]">
                     {filteredStockItems.map((item) => {
                       const stock = Number(item.stock_available ?? 0);
+                      const price = getItemPrice(item);
 
                       return (
                         <tr
@@ -1125,8 +1191,8 @@ export default function OrdersPage({
                             {item.unit_of_measure || "—"}
                           </td>
 
-                          <td className="whitespace-nowrap px-4 py-3 text-right font-medium text-slate-500">
-                            —
+                          <td className="whitespace-nowrap px-4 py-3 text-right font-semibold text-slate-800">
+                            {price !== null ? money(price) : "Not set"}
                           </td>
                         </tr>
                       );
@@ -1151,16 +1217,14 @@ export default function OrdersPage({
 
       {showForm && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-2 sm:items-center sm:p-4">
-          <div className="my-2 max-h-[calc(100dvh-16px)] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-xl border border-[#D1D5DB] bg-[#E5E7EB] p-4 shadow-xl sm:my-4 sm:max-h-[90dvh] sm:p-6">
-            <div className="mb-5 flex items-start justify-between gap-3 sm:mb-6">
-              <div className="min-w-0">
-                <h2 className="text-lg font-bold text-slate-900 sm:text-xl">
+          <div className="my-2 max-h-[calc(100dvh-16px)] w-full max-w-5xl overflow-y-auto overscroll-contain rounded-xl border border-[#D1D5DB] bg-white p-4 shadow-xl sm:my-4 sm:max-h-[90dvh] sm:p-6">
+            <div className="mb-6 flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
                   Create Sales Order Request
                 </h2>
-
-                <p className="mt-1 text-xs leading-relaxed text-slate-600 sm:text-sm">
-                  Select a customer and add the requested items. Inventory
-                  will review the request and check Finished Goods stock.
+                <p className="mt-1 text-sm text-slate-500">
+                  Enter customer and order details.
                 </p>
               </div>
 
@@ -1168,7 +1232,7 @@ export default function OrdersPage({
                 type="button"
                 onClick={resetForm}
                 disabled={saving}
-                className="shrink-0 rounded-lg p-2 text-slate-600 hover:bg-[#D1D5DB] hover:text-slate-900 disabled:opacity-50"
+                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50"
                 aria-label="Close form"
               >
                 ✕
@@ -1179,9 +1243,9 @@ export default function OrdersPage({
               <div>
                 <label
                   htmlFor="order-customer"
-                  className="mb-2 block text-sm font-medium text-slate-700"
+                  className="mb-2 block text-sm font-semibold text-slate-700"
                 >
-                  Customer
+                  Customer Name
                 </label>
 
                 <select
@@ -1193,7 +1257,7 @@ export default function OrdersPage({
                     setActiveItemLine(null);
                   }}
                   disabled={saving}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-base text-slate-800 outline-none focus:border-green-700 disabled:opacity-60 sm:text-sm"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-sm text-slate-800 outline-none focus:border-[#3F7657] focus:ring-2 focus:ring-[#E8F0EA]"
                 >
                   <option value="">Select customer</option>
 
@@ -1210,131 +1274,49 @@ export default function OrdersPage({
                 </select>
               </div>
 
-              <div className="rounded-lg border border-[#D1D5DB] bg-white p-3 sm:p-4">
-                <label
-                  htmlFor="order-tax-type"
-                  className="mb-2 block text-sm font-semibold text-slate-700"
-                >
-                  Order Tax
-                </label>
-
-                <select
-                  id="order-tax-type"
-                  name="order-tax-type"
-                  value={taxType}
-                  onChange={(event) =>
-                    setTaxType(event.target.value as typeof taxType)
-                  }
-                  disabled={saving}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-base text-slate-800 sm:text-sm"
-                >
-                  <option value="VAT">VAT — 12%</option>
-                  <option value="Non-VAT">Non-VAT — 0%</option>
-                  <option value="Tax-Exempt">Tax-Exempt — 0%</option>
-                  <option value="Custom">Custom rate</option>
-                </select>
-
-                {taxType === "Custom" && (
-                  <div className="mt-3">
-                    <label
-                      htmlFor="order-custom-tax"
-                      className="mb-1 block text-xs font-medium text-slate-600"
-                    >
-                      Custom tax rate (%)
-                    </label>
-
-                    <input
-                      id="order-custom-tax"
-                      name="order-custom-tax"
-                      type="number"
-                      min="0"
-                      max="100"
-                      step="0.01"
-                      value={customTaxRate}
-                      onChange={(event) =>
-                        setCustomTaxRate(event.target.value)
-                      }
-                      disabled={saving}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-base sm:py-2 sm:text-sm"
-                    />
-                  </div>
-                )}
-
-                <div className="mt-3 flex items-center justify-between gap-2 text-sm">
-                  <span className="text-slate-600">
-                    Estimated tax
-                  </span>
-
-                  <strong className="text-right text-slate-500">
-                    —
-                  </strong>
-                </div>
-
-                <p className="mt-1 text-xs text-amber-700">
-                  Tax cannot be estimated until minimum selling prices are
-                  successfully retrieved from Finance.
-                </p>
-              </div>
-
               <div>
-                <label
-                  htmlFor="order-installment"
-                  className="mb-2 block text-sm font-semibold text-slate-700"
-                >
-                  Payment Installment
-                </label>
-
-                <select
-                  id="order-installment"
-                  name="order-installment"
-                  value={installmentMonths}
-                  onChange={(event) =>
-                    setInstallmentMonths(
-                      Number(event.target.value) as 1 | 3 | 6 | 12
-                    )
-                  }
-                  disabled={saving}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-base text-slate-800 sm:text-sm"
-                >
-                  <option value={1}>1 Month — 0% Interest</option>
-                  <option value={3}>3 Months — 3% Interest</option>
-                  <option value={6}>6 Months — 5% Interest</option>
-                  <option value={12}>1 Year — 10% Interest</option>
-                </select>
-
-                <p className="mt-1 text-xs text-slate-500">
-                  The invoice will use this installment term.
-                </p>
-              </div>
-
-              <div>
-                <div className="mb-3 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="block text-sm font-medium text-slate-700">
+                <div className="mb-3 flex items-center justify-between">
+                  <h3 className="text-sm font-semibold text-slate-700">
                     Order Items
-                  </p>
+                  </h3>
 
-                  {!customerSelected && (
-                    <span className="text-xs font-medium text-amber-700">
-                      Select a customer first to enable order items.
-                    </span>
-                  )}
+                  <button
+                    type="button"
+                    onClick={addLine}
+                    disabled={!customerSelected || saving}
+                    className="text-sm font-semibold text-[#3F7657] hover:text-[#315F46] disabled:opacity-40"
+                  >
+                    + Add Item
+                  </button>
                 </div>
-
-                <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                  Minimum selling prices are currently unavailable from
-                  Finance. Prices will remain blank until the Finance
-                  connection is restored.
-                </p>
-
-                {loadingItems && (
-                  <p className="mb-2 text-xs text-slate-600">
-                    Updating item and stock information...
-                  </p>
-                )}
 
                 <div className="space-y-3">
                   {lines.map((line, index) => {
                     const selectedItem = itemCatalog[line.IM_ID];
+                    const query = itemQueries[line.lineId] ?? "";
+                    const term = query.trim().toLowerCase();
+
+                    const matchingItems = selectItems.filter((item) => {
+                      if (!term) return true;
+
+                      return (
+                        String(item.Item_Name ?? "")
+                          .toLowerCase()
+                          .includes(term) ||
+                        String(item.SKU ?? "")
+                          .toLowerCase()
+                          .includes(term)
+                      );
+                    });
+
+                    const showSuggestions =
+                      activeItemLine === line.lineId && customerSelected;
+
+                    const unitPrice = getItemPrice(selectedItem);
+                    const discountedPrice =
+                      unitPrice === null
+                        ? null
+                        : unitPrice * (1 - line.discount / 100);
 
                     const requested =
                       requestedByItem.get(line.IM_ID) ?? 0;
@@ -1346,260 +1328,183 @@ export default function OrdersPage({
                     const isInsufficient =
                       Boolean(selectedItem) && requested > available;
 
-                    const query = itemQueries[line.lineId] ?? "";
-                    const term = query.trim().toLowerCase();
-
-                    const matchingItems = selectItems.filter((item) => {
-                      if (!term) return true;
-
-                      const itemName = String(
-                        item.Item_Name ?? ""
-                      ).toLowerCase();
-
-                      const sku = String(item.SKU ?? "").toLowerCase();
-
-                      return (
-                        itemName.includes(term) ||
-                        sku.includes(term)
-                      );
-                    });
-
-                    const showSuggestions =
-                      activeItemLine === line.lineId &&
-                      customerSelected;
-
                     return (
                       <div
                         key={line.lineId}
-                        className={`min-w-0 rounded-lg border border-[#D1D5DB] bg-white p-3 sm:p-4 ${
-                          !customerSelected ? "opacity-60" : ""
-                        }`}
+                        className="grid grid-cols-1 items-end gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-[minmax(0,1fr)_110px_120px_90px]"
                       >
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_90px_110px_auto]">
-                          <div className="relative min-w-0">
-                            <label
-                              htmlFor={`item-search-${line.lineId}`}
-                              className="mb-1 block text-xs font-medium text-slate-600"
-                            >
-                              Search or Select Item
-                            </label>
+                        <div className="relative min-w-0">
+                          <label
+                            htmlFor={`item-search-${line.lineId}`}
+                            className="mb-1.5 block text-xs font-semibold text-slate-600"
+                          >
+                            Item
+                          </label>
 
-                            <input
-                              id={`item-search-${line.lineId}`}
-                              name={`item-search-${line.lineId}`}
-                              type="search"
-                              value={
-                                query ||
-                                (selectedItem
-                                  ? `${selectedItem.SKU} - ${selectedItem.Item_Name}`
-                                  : "")
+                          <input
+                            id={`item-search-${line.lineId}`}
+                            name={`item-search-${line.lineId}`}
+                            type="search"
+                            value={
+                              query ||
+                              (selectedItem
+                                ? `${selectedItem.SKU} - ${selectedItem.Item_Name}`
+                                : "")
+                            }
+                            onChange={(e) =>
+                              handleItemSearch(line, e.target.value)
+                            }
+                            onFocus={() => {
+                              if (customerSelected) {
+                                setActiveItemLine(line.lineId);
                               }
-                              onChange={(e) =>
-                                handleItemSearch(line, e.target.value)
-                              }
-                              onFocus={() => {
-                                if (customerSelected) {
-                                  setActiveItemLine(line.lineId);
-                                }
-                              }}
-                              onBlur={() => {
-                                setTimeout(() => {
-                                  setActiveItemLine((current) =>
-                                    current === line.lineId
-                                      ? null
-                                      : current
-                                  );
-                                }, 150);
-                              }}
-                              disabled={itemFieldsDisabled}
-                              placeholder={
-                                customerSelected
-                                  ? "Type item name or SKU..."
-                                  : "Select a customer first"
-                              }
-                              autoComplete="off"
-                              aria-expanded={showSuggestions}
-                              aria-controls={`item-suggestions-${line.lineId}`}
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-base text-slate-800 outline-none placeholder:text-slate-400 focus:border-green-700 focus:ring-2 focus:ring-green-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 sm:py-2 sm:text-sm"
-                            />
+                            }}
+                            onBlur={() => {
+                              setTimeout(() => {
+                                setActiveItemLine((current) =>
+                                  current === line.lineId ? null : current
+                                );
+                              }, 150);
+                            }}
+                            disabled={itemFieldsDisabled}
+                            placeholder="Search item..."
+                            autoComplete="off"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#3F7657] focus:ring-2 focus:ring-[#E8F0EA] disabled:bg-slate-100"
+                          />
 
-                            {showSuggestions && (
-                              <div
-                                id={`item-suggestions-${line.lineId}`}
-                                className="absolute left-0 right-0 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg"
-                              >
-                                {matchingItems.length > 0 ? (
-                                  <>
-                                    <p className="border-b border-slate-100 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-500">
-                                      {term
-                                        ? "Matching items"
-                                        : "Available items"}
-                                    </p>
-
-                                    {matchingItems.map((item) => (
-                                      <button
-                                        key={item.IM_ID}
-                                        type="button"
-                                        onMouseDown={(e) =>
-                                          e.preventDefault()
-                                        }
-                                        onClick={() =>
-                                          chooseItem(line, item)
-                                        }
-                                        className="flex w-full flex-col gap-1 border-b border-slate-100 px-3 py-3 text-left last:border-b-0 hover:bg-[#E8F0EA] focus:bg-[#E8F0EA] focus:outline-none"
-                                      >
-                                        <span className="text-sm font-semibold text-slate-800">
-                                          {item.Item_Name}
-                                        </span>
-
-                                        <span className="text-xs text-slate-500">
-                                          {item.SKU} · Minimum selling price: —
-                                        </span>
-
-                                        <span className="text-xs font-medium text-green-700">
-                                          Available stock:{" "}
-                                          {Number(item.stock_available ?? 0)}
-                                          {item.unit_of_measure
-                                            ? ` ${item.unit_of_measure}`
-                                            : ""}
-                                        </span>
-                                      </button>
-                                    ))}
-                                  </>
-                                ) : (
-                                  <p className="px-3 py-3 text-sm text-slate-500">
-                                    No matching items found.
-                                  </p>
-                                )}
-                              </div>
-                            )}
-                          </div>
-
-                          <div>
-                            <label
-                              htmlFor={`order-quantity-${line.lineId}`}
-                              className="mb-1 block text-xs font-medium text-slate-600"
-                            >
-                              Quantity
-                            </label>
-
-                            <input
-                              id={`order-quantity-${line.lineId}`}
-                              name={`order-quantity-${line.lineId}`}
-                              type="number"
-                              min="1"
-                              step="1"
-                              value={
-                                line.quantity === 0 ? "" : line.quantity
-                              }
-                              onChange={(e) =>
-                                updateLineById(line.lineId, {
-                                  quantity:
-                                    e.target.value === ""
-                                      ? 0
-                                      : Number(e.target.value),
-                                })
-                              }
-                              disabled={!customerSelected || saving}
-                              placeholder="Qty"
-                              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-base text-slate-800 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 sm:py-2 sm:text-sm"
-                            />
-                          </div>
-
-                          <div>
-                            <label
-                              htmlFor={`order-discount-${line.lineId}`}
-                              className="mb-1 block text-xs font-medium text-slate-600"
-                            >
-                              Discount (%)
-                            </label>
-
-                            <div className="relative">
-                              <input
-                                id={`order-discount-${line.lineId}`}
-                                name={`order-discount-${line.lineId}`}
-                                type="number"
-                                min="0"
-                                max="100"
-                                step="0.01"
-                                value={
-                                  line.discount === 0
-                                    ? ""
-                                    : line.discount
-                                }
-                                onChange={(e) =>
-                                  updateLineById(line.lineId, {
-                                    discount:
-                                      e.target.value === ""
-                                        ? 0
-                                        : Number(e.target.value),
-                                  })
-                                }
-                                disabled={!customerSelected || saving}
-                                placeholder="0"
-                                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-3 pr-8 text-base text-slate-800 outline-none focus:border-green-700 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 sm:py-2 sm:text-sm"
-                              />
-
-                              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-slate-500">
-                                %
-                              </span>
+                          {showSuggestions && (
+                            <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-56 overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg">
+                              {matchingItems.length > 0 ? (
+                                matchingItems.map((item) => (
+                                  <button
+                                    key={item.IM_ID}
+                                    type="button"
+                                    onMouseDown={(e) => e.preventDefault()}
+                                    onClick={() => chooseItem(line, item)}
+                                    className="flex w-full flex-col border-b border-slate-100 px-3 py-2.5 text-left last:border-0 hover:bg-[#E8F0EA]"
+                                  >
+                                    <span className="text-sm font-medium text-slate-800">
+                                      {item.Item_Name}
+                                    </span>
+                                    <span className="text-xs text-slate-500">
+                                      {item.SKU} ·{" "}
+                                      {getItemPrice(item) !== null
+                                        ? money(getItemPrice(item)!)
+                                        : "Not set"}{" "}
+                                      · Stock:{" "}
+                                      {Number(item.stock_available ?? 0)}
+                                    </span>
+                                  </button>
+                                ))
+                              ) : (
+                                <p className="px-3 py-3 text-xs text-slate-500">
+                                  No matching items found.
+                                </p>
+                              )}
                             </div>
-                          </div>
-
-                          <div className="flex items-end">
-                            <button
-                              type="button"
-                              onClick={() => removeLine(index)}
-                              disabled={
-                                !customerSelected ||
-                                lines.length === 1 ||
-                                saving
-                              }
-                              className="w-full rounded-lg border border-red-100 px-3 py-3 text-sm font-medium text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-30 sm:w-auto sm:border-transparent sm:py-2"
-                            >
-                              Remove
-                            </button>
-                          </div>
+                          )}
                         </div>
 
+                        <div>
+                          <label
+                            htmlFor={`order-quantity-${line.lineId}`}
+                            className="mb-1.5 block text-xs font-semibold text-slate-600"
+                          >
+                            Quantity
+                          </label>
+
+                          <input
+                            id={`order-quantity-${line.lineId}`}
+                            name={`order-quantity-${line.lineId}`}
+                            type="number"
+                            min="1"
+                            step="1"
+                            value={line.quantity === 0 ? "" : line.quantity}
+                            onChange={(e) =>
+                              updateLineById(line.lineId, {
+                                quantity:
+                                  e.target.value === ""
+                                    ? 0
+                                    : Number(e.target.value),
+                              })
+                            }
+                            disabled={!customerSelected || saving}
+                            placeholder="Qty"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#3F7657] disabled:bg-slate-100"
+                          />
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor={`order-discount-${line.lineId}`}
+                            className="mb-1.5 block text-xs font-semibold text-slate-600"
+                          >
+                            Discount (%)
+                          </label>
+
+                          <input
+                            id={`order-discount-${line.lineId}`}
+                            name={`order-discount-${line.lineId}`}
+                            type="number"
+                            min="0"
+                            max="100"
+                            step="0.01"
+                            value={line.discount === 0 ? "" : line.discount}
+                            onChange={(e) =>
+                              updateLineById(line.lineId, {
+                                discount:
+                                  e.target.value === ""
+                                    ? 0
+                                    : Number(e.target.value),
+                              })
+                            }
+                            disabled={!customerSelected || saving}
+                            placeholder="0"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#3F7657] disabled:bg-slate-100"
+                          />
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => removeLine(index)}
+                          disabled={lines.length === 1 || saving}
+                          className="w-full rounded-lg border border-red-200 bg-white px-3 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          Remove
+                        </button>
+
                         {selectedItem && (
-                          <div className="mt-3 space-y-3 border-t border-slate-100 pt-3 text-xs">
-                            <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-                              <span className="text-slate-600">
-                                Selected:{" "}
-                                <strong className="text-slate-800">
-                                  {selectedItem.Item_Name}
-                                </strong>
-                              </span>
+                          <div className="col-span-full flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2 text-xs text-slate-500">
+                            <span>
+                              Selling Price:{" "}
+                              <strong className="text-slate-700">
+                                {unitPrice !== null
+                                  ? money(unitPrice)
+                                  : "Not set"}
+                              </strong>
+                            </span>
 
-                              <span
-                                className={
-                                  isInsufficient
-                                    ? "font-semibold text-amber-700"
-                                    : "font-medium text-green-700"
-                                }
-                              >
-                                {isInsufficient
-                                  ? `Inventory review: ${requested} requested, ${available} available`
-                                  : `Requested / currently available: ${requested} / ${available}`}
-                              </span>
-                            </div>
+                            <span>
+                              Available Stock:{" "}
+                              <strong className="text-slate-700">
+                                {available}
+                              </strong>
+                            </span>
 
-                            <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-                              <span className="text-slate-600">
-                                Minimum selling price:{" "}
-                                <strong className="text-slate-500">
-                                  —
-                                </strong>
-                              </span>
+                            <span>
+                              Line Total:{" "}
+                              <strong className="text-[#3F7657]">
+                                {discountedPrice !== null
+                                  ? money(discountedPrice * line.quantity)
+                                  : "Not set"}
+                              </strong>
+                            </span>
 
-                              <span className="text-slate-600">
-                                Discounted unit price:{" "}
-                                <strong className="text-slate-500">
-                                  —
-                                </strong>
+                            {isInsufficient && (
+                              <span className="font-semibold text-amber-700">
+                                {requested} requested, {available} available
                               </span>
-                            </div>
+                            )}
                           </div>
                         )}
                       </div>
@@ -1607,54 +1512,151 @@ export default function OrdersPage({
                   })}
                 </div>
 
+                {loadingItems && (
+                  <p className="mt-2 text-xs text-slate-500">
+                    Updating item and stock information...
+                  </p>
+                )}
+
                 {!loadingItems && selectItems.length === 0 && (
-                  <p className="mt-2 text-xs text-slate-600">
+                  <p className="mt-2 text-xs text-slate-500">
                     No Active Finished Goods items available.
                   </p>
                 )}
 
                 {hasStockIssues && (
-                  <div
-                    role="status"
-                    className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800"
-                  >
+                  <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
                     <p className="font-semibold">
                       Inventory review required.
                     </p>
-
-                    <p className="mt-1">
-                      You can still submit this request. Inventory will check
-                      stock and move the order to Waiting for Stock if the
-                      requested quantity is unavailable.
-                    </p>
-
-                    <ul className="mt-2 list-disc space-y-1 pl-5">
+                    <ul className="mt-1 list-disc space-y-1 pl-5">
                       {stockIssues.map((issue) => (
                         <li key={issue.IM_ID}>
                           {issue.itemName}: {issue.requested} requested,{" "}
-                          {issue.available} currently available.
+                          {issue.available} available.
                         </li>
                       ))}
                     </ul>
                   </div>
                 )}
-
-                <button
-                  type="button"
-                  onClick={addLine}
-                  disabled={!customerSelected || saving}
-                  className="mt-3 rounded-lg py-2 text-sm font-semibold text-[#3F7657] hover:text-[#315F46] disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  + Add another item
-                </button>
               </div>
 
-              <div className="flex flex-col-reverse justify-end gap-2 border-t border-[#D1D5DB] pt-4 sm:flex-row sm:gap-3 sm:pt-5">
+              <div className="grid grid-cols-1 gap-4 border-t border-slate-200 pt-5 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="order-tax-type"
+                    className="mb-2 block text-sm font-semibold text-slate-700"
+                  >
+                    Tax
+                  </label>
+
+                  <select
+                    id="order-tax-type"
+                    name="order-tax-type"
+                    value={taxType}
+                    onChange={(e) =>
+                      setTaxType(e.target.value as typeof taxType)
+                    }
+                    disabled={saving}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#3F7657]"
+                  >
+                    <option value="VAT">VAT — 12%</option>
+                    <option value="Non-VAT">Non-VAT — 0%</option>
+                    <option value="Tax-Exempt">Tax-Exempt — 0%</option>
+                    <option value="Custom">Custom Rate</option>
+                  </select>
+
+                  {taxType === "Custom" && (
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.01"
+                      value={customTaxRate}
+                      onChange={(e) => setCustomTaxRate(e.target.value)}
+                      disabled={saving}
+                      placeholder="Enter tax percentage"
+                      className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#3F7657]"
+                    />
+                  )}
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="order-installment"
+                    className="mb-2 block text-sm font-semibold text-slate-700"
+                  >
+                    Installment
+                  </label>
+
+                  <select
+                    id="order-installment"
+                    name="order-installment"
+                    value={installmentMonths}
+                    onChange={(e) =>
+                      setInstallmentMonths(
+                        Number(e.target.value) as 1 | 3 | 6 | 12
+                      )
+                    }
+                    disabled={saving}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#3F7657]"
+                  >
+                    <option value={1}>1 Month — 0% Interest</option>
+                    <option value={3}>3 Months — 3% Interest</option>
+                    <option value={6}>6 Months — 5% Interest</option>
+                    <option value={12}>1 Year — 10% Interest</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-[#D1D5DB] bg-[#F8FAF8] p-4">
+                <h3 className="mb-3 text-sm font-semibold text-slate-800">
+                  Estimated Total
+                </h3>
+
+                <div className="space-y-2 text-sm">
+                  <div className="flex justify-between gap-3">
+                    <span className="text-slate-600">Subtotal</span>
+                    <span className="font-medium text-slate-800">
+                      {money(estimatedSubtotal)}
+                    </span>
+                  </div>
+
+                  <div className="flex justify-between gap-3">
+                    <span className="text-slate-600">
+                      Installment Interest ({installmentInterestRate}%)
+                    </span>
+                    <span className="font-medium text-slate-800">
+                      {money(estimatedInterest)}
+                    </span>
+                  </div>
+
+                  <div className="flex justify-between gap-3">
+                    <span className="text-slate-600">
+                      Tax ({currentTaxRate}%)
+                    </span>
+                    <span className="font-medium text-slate-800">
+                      {money(estimatedTax)}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 border-t border-slate-200 pt-3">
+                    <span className="font-bold text-slate-900">
+                      Estimated Total
+                    </span>
+                    <span className="text-xl font-bold text-[#3F7657]">
+                      {money(estimatedTotal)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-col-reverse gap-2 border-t border-slate-200 pt-4 sm:flex-row sm:items-center sm:justify-end">
                 <button
                   type="button"
                   onClick={resetForm}
                   disabled={saving}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-5 py-3 text-sm font-medium text-slate-700 hover:bg-[#DDE1E5] disabled:opacity-50 sm:w-auto"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-6 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 sm:w-auto"
                 >
                   Cancel
                 </button>
@@ -1662,14 +1664,10 @@ export default function OrdersPage({
                 <button
                   type="button"
                   onClick={() => void handleCreateOrder()}
-                  disabled={
-                    saving ||
-                    !customerSelected ||
-                    loadingItems
-                  }
-                  className="w-full rounded-lg bg-[#3F7657] px-5 py-3 text-sm font-semibold text-white hover:bg-[#315F46] disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+                  disabled={saving || !customerSelected || loadingItems}
+                  className="w-full rounded-lg bg-[#3F7657] px-6 py-3 text-sm font-semibold text-white hover:bg-[#315F46] disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
                 >
-                  {saving ? "Submitting..." : "Submit Order Request"}
+                  {saving ? "Submitting..." : "Submit Request Order"}
                 </button>
               </div>
             </div>

@@ -1,16 +1,24 @@
 
 from datetime import date
 from decimal import Decimal
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class PaymentCollectionCreate(BaseModel):
     AR_ID: int = Field(gt=0)
     payment_date: date
-    payment_method: str | None = None
+    payment_method: Literal["Cash", "E-Wallet"]
     transaction_number: str | None = None
-    amount_paid: Decimal = Field(gt=0)
+    amount_paid: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+
+    @field_validator("amount_paid")
+    @classmethod
+    def validate_amount_paid(cls, value: Decimal):
+        if not value.is_finite():
+            raise ValueError("Payment amount must be a valid finite number.")
+        return value
 
     @model_validator(mode="after")
     def validate_transaction_number(self):
@@ -19,6 +27,7 @@ class PaymentCollectionCreate(BaseModel):
                 raise ValueError(
                     "Transaction number is required for E-Wallet payments."
                 )
+
             self.transaction_number = self.transaction_number.strip()
         else:
             self.transaction_number = None

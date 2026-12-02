@@ -9,37 +9,24 @@ import {
   accountsReceivableAPI,
 } from "../../lib/api";
 
+import type { SalesInvoice } from "../../types/invoice";
 import type {
-  SalesInvoice,
-  SalesInvoiceCreate,
-} from "../../types/invoice";
-
-import type {
-  SalesOrder,
   SalesOrderItem,
 } from "../../types/order";
-
 import type { AccountsReceivable } from "../../types/accounts-receivable";
 
 const PAGE_SIZE = 10;
 
-const INTEREST_RATES: Record<number, number> = {
-  1: 0,
-  3: 3,
-  6: 5,
-  12: 10,
-};
-
 const STATUS_STYLES: Record<string, string> = {
-  Paid: "bg-emerald-100 text-emerald-700",
+  Paid: "bg-green-100 text-green-700",
   "Partially Paid": "bg-amber-100 text-amber-700",
   Unpaid: "bg-slate-100 text-slate-700",
   Overdue: "bg-red-100 text-red-700",
   "AR Not Found": "bg-gray-100 text-gray-600",
 };
 
-const money = (amount: string | number) =>
-  `₱${Number(amount).toLocaleString("en-PH", {
+const money = (value: string | number) =>
+  `₱${(Number(value) || 0).toLocaleString("en-PH", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
@@ -107,43 +94,6 @@ function formatDate(value: string | null) {
   });
 }
 
-function calculateDueDate(invoiceDate: string, months: number) {
-  if (!invoiceDate) return "";
-
-  const [year, month, day] = invoiceDate.split("-").map(Number);
-
-  if (
-    !year ||
-    !month ||
-    !day ||
-    month < 1 ||
-    month > 12 ||
-    day < 1 ||
-    day > 31
-  ) {
-    return "";
-  }
-
-  const date = new Date(year, month - 1, 1);
-
-  if (
-    date.getFullYear() !== year ||
-    date.getMonth() !== month - 1
-  ) {
-    return "";
-  }
-
-  const targetYear = year + Math.floor((month - 1 + months) / 12);
-  const targetMonth = (month - 1 + months) % 12;
-
-  const lastDay = new Date(targetYear, targetMonth + 1, 0).getDate();
-  const dueDay = Math.min(day, lastDay);
-
-  return `${targetYear}-${String(targetMonth + 1).padStart(2, "0")}-${String(
-    dueDay
-  ).padStart(2, "0")}`;
-}
-
 function SummaryCard({
   label,
   value,
@@ -170,49 +120,46 @@ function SummaryCard({
 
 export default function InvoicePanel() {
   const [invoices, setInvoices] = useState<SalesInvoice[]>([]);
-  const [orders, setOrders] = useState<SalesOrder[]>([]);
   const [receivables, setReceivables] = useState<AccountsReceivable[]>([]);
 
   const [currentPage, setCurrentPage] = useState(1);
-
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [printingInvoiceId, setPrintingInvoiceId] = useState<number | null>(
     null
   );
-
   const [error, setError] = useState("");
-
-  const [showForm, setShowForm] = useState(false);
-  const [orderId, setOrderId] = useState("");
-  const [invoiceDate, setInvoiceDate] = useState("");
   const [today, setToday] = useState("");
 
-
   useEffect(() => {
-    const currentDate = getLocalDate();
-
-    setToday(currentDate);
-    setInvoiceDate(currentDate);
+    setToday(getLocalDate());
   }, []);
 
-  const selectedOrder = orders.find((item) => item.order_id === Number(orderId));
-  const selectedMonths = selectedOrder?.installment_months ?? 1;
-  const interestRate = INTEREST_RATES[selectedMonths] ?? 0;
-  const orderAmount = Number(selectedOrder?.total_amount ?? 0) || 0;
-  const taxType = selectedOrder?.tax_type ?? "VAT";
-  const taxRate = Number(selectedOrder?.tax_rate ?? 12);
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError("");
 
-  const interestAmount = Number(
-    ((orderAmount * interestRate) / 100).toFixed(2)
-  );
+    try {
+      const [invoiceData, arData] = await Promise.all([
+        invoiceAPI.getAll(),
+        accountsReceivableAPI.getAll(),
+      ]);
 
-  const taxAmount = Number(
-    selectedOrder?.tax_amount ?? ((orderAmount * taxRate) / 100).toFixed(2)
-  );
+      setInvoices(invoiceData);
+      setReceivables(arData);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to load invoices."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  const finalInvoiceAmount =
-    orderAmount + interestAmount + taxAmount;
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
 
   const getInvoiceStatus = (invoice: SalesInvoice) => {
     const ar = receivables.find(
@@ -239,50 +186,6 @@ export default function InvoicePanel() {
     return "Unpaid";
   };
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setError("");
-
-    try {
-      const [invoiceData, orderData, arData] = await Promise.all([
-        invoiceAPI.getAll(),
-        salesOrderAPI.getAll(),
-        accountsReceivableAPI.getAll(),
-      ]);
-
-      setInvoices(invoiceData);
-      setOrders(orderData);
-      setReceivables(arData);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to load invoices."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadData();
-  }, [loadData]);
-
-  const invoicedOrderIds = useMemo(
-    () => new Set(invoices.map((invoice) => invoice.order_id)),
-    [invoices]
-  );
-
-  const availableOrders = useMemo(
-    () =>
-      orders.filter(
-        (order) =>
-          !invoicedOrderIds.has(order.order_id) &&
-          ["Accepted", "Approved", "Processing", "Completed"].includes(order.status)
-      ),
-    [orders, invoicedOrderIds]
-  );
-
   const totalPages = Math.max(
     1,
     Math.ceil(invoices.length / PAGE_SIZE)
@@ -295,12 +198,12 @@ export default function InvoicePanel() {
   }, [invoices, currentPage]);
 
   const totalInvoiced = invoices.reduce(
-    (sum, invoice) => sum + Number(invoice.total_due),
+    (sum, invoice) => sum + (Number(invoice.total_due) || 0),
     0
   );
 
   const totalTax = invoices.reduce(
-    (sum, invoice) => sum + Number(invoice.tax_amount ?? 0),
+    (sum, invoice) => sum + (Number(invoice.tax_amount) || 0),
     0
   );
 
@@ -313,66 +216,6 @@ export default function InvoicePanel() {
       setCurrentPage(totalPages);
     }
   }, [currentPage, totalPages]);
-
-  function resetForm() {
-    if (saving) return;
-
-    setOrderId("");
-    setInvoiceDate(today);
-    setShowForm(false);
-    setError("");
-  }
-
-  async function handleCreateInvoice() {
-    setError("");
-
-    if (!orderId) {
-      setError("Please select a sales order.");
-      return;
-    }
-
-    if (!invoiceDate) {
-      setError("Please select an invoice date.");
-      return;
-    }
-
-    const calculatedDueDate = calculateDueDate(
-      invoiceDate,
-      selectedMonths
-    );
-
-    if (!calculatedDueDate) {
-      setError("Unable to calculate the invoice due date.");
-      return;
-    }
-
-    const data: SalesInvoiceCreate = {
-      order_id: Number(orderId),
-      invoice_date: invoiceDate,
-      due_date: calculatedDueDate,
-      installment_months: selectedMonths as 1 | 3 | 6 | 12,
-    };
-
-    setSaving(true);
-
-    try {
-      await invoiceAPI.create(data);
-
-      setOrderId("");
-      setInvoiceDate(today);
-      setShowForm(false);
-
-      await loadData();
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to create invoice."
-      );
-    } finally {
-      setSaving(false);
-    }
-  }
 
   async function handlePrintInvoice(invoice: SalesInvoice) {
     if (printingInvoiceId !== null) return;
@@ -442,9 +285,10 @@ export default function InvoicePanel() {
 
       const subtotal = Number(order.total_amount) || 0;
       const interest = Number(invoice.interest_amount) || 0;
-      const invoiceTax = Number(invoice.tax_amount ?? 0);
-      const invoiceTaxRate = Number(invoice.tax_rate ?? 0);
+      const invoiceTax = Number(invoice.tax_amount) || 0;
+      const invoiceTaxRate = Number(invoice.tax_rate) || 0;
       const invoiceTaxType = invoice.tax_type ?? "Non-VAT";
+      const interestRate = Number(invoice.interest_rate) || 0;
       const total = Number(invoice.total_due) || 0;
 
       const html = `
@@ -476,13 +320,13 @@ export default function InvoicePanel() {
                 justify-content: space-between;
                 align-items: flex-start;
                 padding-bottom: 25px;
-                border-bottom: 3px solid #315F68;
+                border-bottom: 3px solid #3F7657;
               }
 
               .company {
                 font-size: 23px;
                 font-weight: bold;
-                color: #315F68;
+                color: #3F7657;
               }
 
               .subtitle {
@@ -502,7 +346,7 @@ export default function InvoicePanel() {
               .invoice-number {
                 margin-top: 8px;
                 font-weight: bold;
-                color: #315F68;
+                color: #3F7657;
               }
 
               .details {
@@ -537,7 +381,7 @@ export default function InvoicePanel() {
               }
 
               thead {
-                background: #315F68;
+                background: #3F7657;
                 color: white;
               }
 
@@ -560,8 +404,8 @@ export default function InvoicePanel() {
               .grand-total {
                 margin-top: 8px;
                 padding: 14px;
-                background: #e6f0f0;
-                border-top: 2px solid #315F68;
+                background: #e8f0ea;
+                border-top: 2px solid #3F7657;
                 font-size: 17px;
                 font-weight: bold;
               }
@@ -586,7 +430,7 @@ export default function InvoicePanel() {
                 padding: 10px 22px;
                 border: none;
                 border-radius: 6px;
-                background: #315F68;
+                background: #3F7657;
                 color: white;
                 font-weight: bold;
                 cursor: pointer;
@@ -707,7 +551,7 @@ export default function InvoicePanel() {
 
                 <div class="total-row">
                   <span>Interest Rate</span>
-                  <strong>${escapeHtml(Number(invoice.interest_rate).toFixed(2))}%</strong>
+                  <strong>${escapeHtml(interestRate.toFixed(2))}%</strong>
                 </div>
 
                 <div class="total-row">
@@ -748,7 +592,7 @@ export default function InvoicePanel() {
   }
 
   return (
-    <div className="min-h-full space-y-5 bg-green-50 text-slate-800">
+    <div className="min-w-0 space-y-5 bg-white text-slate-800">
       {error && (
         <div
           role="alert"
@@ -762,7 +606,7 @@ export default function InvoicePanel() {
         <SummaryCard
           label="Total Invoices"
           value={invoices.length}
-          description="Recorded sales invoices"
+          description="Automatically generated sales invoices"
         />
 
         <SummaryCard
@@ -780,7 +624,7 @@ export default function InvoicePanel() {
         <SummaryCard
           label="Overdue Invoices"
           value={overdueInvoices}
-          description="Invoices past their due date"
+          description="Unpaid invoices past their due date"
           valueColor="text-red-600"
         />
       </section>
@@ -793,21 +637,9 @@ export default function InvoicePanel() {
             </h3>
 
             <p className="mt-1 text-sm text-slate-600">
-              View and manage invoices generated from sales orders.
+              Invoices are automatically generated when sales orders are fully reserved and prepared.
             </p>
           </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              setError("");
-              setShowForm(true);
-            }}
-            disabled={availableOrders.length === 0 || loading || !today}
-            className="whitespace-nowrap rounded-lg bg-green-900 px-5 py-2.5 text-sm font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            + Add Sales Invoice
-          </button>
         </div>
 
         <div className="overflow-x-auto">
@@ -896,7 +728,7 @@ export default function InvoicePanel() {
                           type="button"
                           onClick={() => void handlePrintInvoice(invoice)}
                           disabled={printingInvoiceId !== null}
-                          className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg border border-[#315F68] bg-white px-3 py-2 text-xs font-semibold text-[#315F68] transition hover:bg-[#315F68] hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+                          className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg border border-[#3F7657] bg-white px-3 py-2 text-xs font-semibold text-[#3F7657] transition hover:bg-[#3F7657] hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           <span aria-hidden="true">▤</span>
                           {printingInvoiceId === invoice.invoice_id
@@ -954,210 +786,6 @@ export default function InvoicePanel() {
           </div>
         </div>
       </section>
-
-      {showForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4">
-          <div className="my-auto w-full max-w-lg rounded-xl border border-[#D1D5DB] bg-[#E5E7EB] p-6 shadow-2xl">
-            <div className="mb-6 flex items-start justify-between gap-4">
-              <div>
-                <h2 className="text-xl font-bold text-slate-900">
-                  Add Sales Invoice
-                </h2>
-                <p className="mt-1 text-sm text-slate-600">
-                  Generate an invoice from an uninvoiced sales order.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={resetForm}
-                disabled={saving}
-                className="rounded-lg px-2 py-1 text-slate-500 hover:bg-[#D1D5DB] hover:text-slate-900 disabled:opacity-40"
-                aria-label="Close form"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="space-y-5">
-              <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  Sales Order
-                </label>
-
-                <select
-                  value={orderId}
-                  onChange={(event) => setOrderId(event.target.value)}
-                  className="w-full rounded-lg border border-[#D1D5DB] bg-white px-4 py-3 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                >
-                  <option value="">Select sales order</option>
-
-                  {availableOrders.map((order) => (
-                    <option
-                      key={order.order_id}
-                      value={order.order_id}
-                    >
-                      SO-{String(order.order_id).padStart(4, "0")} —{" "}
-                      {money(order.total_amount)}
-                    </option>
-                  ))}
-                </select>
-
-                {availableOrders.length === 0 && (
-                  <p className="mt-2 text-xs text-slate-600">
-                    No uninvoiced sales orders are currently available.
-                  </p>
-                )}
-              </div>
-
-              <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  Invoice Date
-                </label>
-
-                <input
-                  type="date"
-                  value={invoiceDate}
-                  onChange={(event) => setInvoiceDate(event.target.value)}
-                  className="w-full rounded-lg border border-[#D1D5DB] bg-white px-4 py-3 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                />
-              </div>
-
-              <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  Payment Installment
-                </label>
-
-                <p className="w-full rounded-lg border border-[#D1D5DB] bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-800">
-                  {selectedMonths === 12 ? "1 Year" : `${selectedMonths} Month${selectedMonths === 1 ? "" : "s"}`} — {interestRate}% Interest
-                </p>
-
-                <p className="mt-2 text-xs text-slate-600">
-                  Calculated Due Date:{" "}
-                  <span className="font-semibold text-slate-800">
-                    {formatDate(
-                      calculateDueDate(invoiceDate, selectedMonths)
-                    )}
-                  </span>
-                </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  Installment terms are taken from the selected sales order.
-                </p>
-              </div>
-
-              <div className="rounded-lg border border-[#D1D5DB] bg-slate-50 p-3 text-sm">
-                <div className="flex justify-between gap-4">
-                  <span className="text-slate-600">Order tax</span>
-                  <strong className="text-slate-800">{taxType} ({taxRate.toFixed(2)}%)</strong>
-                </div>
-                <p className="mt-1 text-xs text-slate-500">Tax is taken from the selected sales order.</p>
-              </div>
-
-              {orderId && (
-                <div className="rounded-xl border border-[#D1D5DB] bg-white p-4">
-                  <h3 className="mb-3 text-sm font-bold text-slate-800">
-                    Invoice Computation
-                  </h3>
-
-                  <div className="space-y-2 text-sm">
-                    <div className="flex justify-between gap-4">
-                      <span className="text-slate-600">
-                        Sales Order Amount
-                      </span>
-                      <span className="font-medium text-slate-800">
-                        {money(orderAmount)}
-                      </span>
-                    </div>
-
-                    <div className="flex justify-between gap-4">
-                      <span className="text-slate-600">
-                        Tax Type
-                      </span>
-                      <span className="font-medium text-slate-800">
-                        {taxType}
-                      </span>
-                    </div>
-
-                    <div className="flex justify-between gap-4">
-                      <span className="text-slate-600">
-                        Tax Rate
-                      </span>
-                      <span className="font-medium text-slate-800">
-                        {Number.isFinite(taxRate)
-                          ? `${taxRate.toFixed(2)}%`
-                          : "Invalid rate"}
-                      </span>
-                    </div>
-
-                    <div className="flex justify-between gap-4">
-                      <span className="text-slate-600">
-                        Tax Amount
-                      </span>
-                      <span className="font-medium text-slate-800">
-                        {money(taxAmount)}
-                      </span>
-                    </div>
-
-                    <div className="flex justify-between gap-4">
-                      <span className="text-slate-600">
-                        Interest Rate
-                      </span>
-                      <span className="font-medium text-slate-800">
-                        {interestRate}%
-                      </span>
-                    </div>
-
-                    <div className="flex justify-between gap-4">
-                      <span className="text-slate-600">
-                        Interest Amount
-                      </span>
-                      <span className="font-medium text-slate-800">
-                        {money(interestAmount)}
-                      </span>
-                    </div>
-
-                    <div className="border-t border-[#D1D5DB] pt-3">
-                      <div className="flex justify-between gap-4">
-                        <span className="font-bold text-slate-900">
-                          Final Invoice Total
-                        </span>
-                        <span className="text-lg font-bold text-blue-900">
-                          {money(finalInvoiceAmount)}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="mt-5 flex flex-col-reverse justify-end gap-3 border-t border-[#D1D5DB] pt-5 sm:flex-row">
-              <button
-                type="button"
-                onClick={resetForm}
-                disabled={saving}
-                className="rounded-lg border border-[#D1D5DB] bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-[#DDE1E5] disabled:opacity-50"
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void handleCreateInvoice()}
-                disabled={
-                  saving ||
-                  availableOrders.length === 0 ||
-                  !orderId ||
-                  !invoiceDate
-                }
-                className="rounded-lg bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {saving ? "Creating..." : "Add Sales Invoice"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
