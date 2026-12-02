@@ -89,35 +89,26 @@ export default function EmployeePayrollPage() {
         return;
       }
 
-      const loggedInUserId = String(
-        loggedInUser.sub
-      );
-
       // ==========================
-      // GET EMPLOYEES
+      // GET CURRENT EMPLOYEE
       // ==========================
 
+      // IMPORTANT:
+      // /employees/ is HR-only.
+      // /employees/me returns only
+      // the logged-in employee.
       const employeeResponse = await fetch(
-        `${API}/employees/`
+        `${API}/employees/me`
       );
 
       if (!employeeResponse.ok) {
         throw new Error(
-          "Failed to fetch employees"
+          "Failed to fetch employee information"
         );
       }
 
-      const employees: Employee[] =
+      const currentEmployee: Employee =
         await employeeResponse.json();
-
-      // Find the employee connected to
-      // the logged-in user's UserID
-      const currentEmployee =
-        employees.find(
-          (emp) =>
-            String(emp.userid ?? "") ===
-            loggedInUserId
-        );
 
       if (!currentEmployee) {
         console.error(
@@ -132,15 +123,16 @@ export default function EmployeePayrollPage() {
 
       setEmployee(currentEmployee);
 
-      const currentEmployeeId =
-        Number(currentEmployee.employee_id);
-
       // ==========================
-      // GET PAYROLL
+      // GET MY PAYROLL
       // ==========================
 
+      // IMPORTANT:
+      // /payroll/ is HR-only.
+      // /payroll/me returns only
+      // the logged-in employee's payroll.
       const payrollResponse = await fetch(
-        `${API}/payroll/`
+        `${API}/payroll/me`
       );
 
       if (!payrollResponse.ok) {
@@ -152,15 +144,12 @@ export default function EmployeePayrollPage() {
       const data: Payroll[] =
         await payrollResponse.json();
 
-      // Only show payroll belonging to
-      // the logged-in employee
-      const myPayroll = data.filter(
-        (record) =>
-          Number(record.employee_id) ===
-          currentEmployeeId
-      );
+      // The backend /payroll/me endpoint
+      // already returns only this employee's
+      // records, so no additional filtering
+      // is needed here.
+      setPayroll(data);
 
-      setPayroll(myPayroll);
     } catch (error) {
       console.error(
         "Error fetching payroll:",
