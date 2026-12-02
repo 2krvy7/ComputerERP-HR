@@ -70,14 +70,14 @@ export default function EmployeeDashboard() {
   const [todayString, setTodayString] = useState("");
 
   /*
-   * Fetch all employee dashboard information.
+   * Fetch the employee first.
    *
-   * The logged-in user's UserID comes from the JWT.
-   * We use that UserID to find the matching EmployeeRecords row.
+   * This is intentionally separate from attendance,
+   * leave, and payroll so the dashboard does not stay
+   * blank while waiting for all four API requests.
    */
-  const fetchEmployeeDashboard = async () => {
+  const fetchEmployee = async () => {
     try {
-      // Get the currently logged-in user from the JWT.
       const loggedInUser = getUser();
 
       if (!loggedInUser || !loggedInUser.sub) {
@@ -89,53 +89,20 @@ export default function EmployeeDashboard() {
       // JWT "sub" contains the UserID.
       const loggedInUserId = String(loggedInUser.sub);
 
-      const [
-        employeesResponse,
-        attendanceResponse,
-        leaveResponse,
-        payrollResponse,
-      ] = await Promise.all([
-        fetch(`${API}/employees/`),
-        fetch(`${API}/attendance/`),
-        fetch(`${API}/leave/`),
-        fetch(`${API}/payroll/`),
-      ]);
+      const response = await fetch(`${API}/employees/`);
 
-      if (
-        !employeesResponse.ok ||
-        !attendanceResponse.ok ||
-        !leaveResponse.ok ||
-        !payrollResponse.ok
-      ) {
-        throw new Error("Failed to load employee dashboard.");
+      if (!response.ok) {
+        throw new Error(
+          `Failed to load employees. Status: ${response.status}`
+        );
       }
 
-      const [
-        employeesData,
-        attendanceData,
-        leaveData,
-        payrollData,
-      ] = await Promise.all([
-        employeesResponse.json(),
-        attendanceResponse.json(),
-        leaveResponse.json(),
-        payrollResponse.json(),
-      ]);
+      const employeesData: Employee[] =
+        await response.json();
 
       /*
        * Find the EmployeeRecords row belonging
        * to the logged-in UserID.
-       *
-       * Example:
-       *
-       * JWT:
-       * sub = "005"
-       *
-       * EmployeeRecords:
-       * UserID = "005"
-       * employee_id = 5
-       *
-       * Therefore currentEmployeeId = 5
        */
       const currentEmployee = employeesData.find(
         (emp: Employee) =>
@@ -148,84 +115,213 @@ export default function EmployeeDashboard() {
         );
       }
 
-      const currentEmployeeId = Number(
-        currentEmployee.employee_id
-      );
-
-      /*
-       * Only get attendance belonging to
-       * the logged-in employee.
-       */
-      const myAttendance = attendanceData.filter(
-        (record: Attendance) =>
-          Number(record.employee_id) === currentEmployeeId
-      );
-
-      /*
-       * Only get leave records belonging to
-       * the logged-in employee.
-       */
-      const myLeave = leaveData.filter(
-        (record: LeaveRecord) =>
-          Number(record.employee_id) === currentEmployeeId
-      );
-
-      /*
-       * Only get payroll records belonging to
-       * the logged-in employee.
-       */
-      const myPayroll = payrollData.filter(
-        (record: Payroll) =>
-          Number(record.employee_id) === currentEmployeeId
-      );
-
       setEmployee(currentEmployee);
-      setAttendance(myAttendance);
-      setLeaveRecords(myLeave);
-      setPayroll(myPayroll);
+
+      return currentEmployee;
     } catch (error) {
       console.error(
-        "Error loading employee dashboard:",
+        "Error loading employee information:",
         error
       );
 
       setEmployee(null);
+
+      throw error;
     } finally {
+      /*
+       * Employee information is finished loading.
+       * The dashboard can now render even if the other
+       * API requests are still loading.
+       */
       setLoading(false);
     }
   };
 
   /*
-   * Initial load.
+   * Fetch attendance separately.
+   */
+  const fetchAttendance = async (
+    employeeId: number
+  ) => {
+    try {
+      const response = await fetch(
+        `${API}/attendance/`
+      );
+
+      if (!response.ok) {
+        throw new Error(
+          `Failed to load attendance. Status: ${response.status}`
+        );
+      }
+
+      const attendanceData: Attendance[] =
+        await response.json();
+
+      const myAttendance = attendanceData.filter(
+        (record: Attendance) =>
+          Number(record.employee_id) === employeeId
+      );
+
+      setAttendance(myAttendance);
+    } catch (error) {
+      console.error(
+        "Error loading attendance:",
+        error
+      );
+
+      // Keep the dashboard usable if attendance fails.
+      setAttendance([]);
+    }
+  };
+
+  /*
+   * Fetch leave records separately.
+   */
+  const fetchLeave = async (
+    employeeId: number
+  ) => {
+    try {
+      const response = await fetch(
+        `${API}/leave/`
+      );
+
+      if (!response.ok) {
+        throw new Error(
+          `Failed to load leave records. Status: ${response.status}`
+        );
+      }
+
+      const leaveData: LeaveRecord[] =
+        await response.json();
+
+      const myLeave = leaveData.filter(
+        (record: LeaveRecord) =>
+          Number(record.employee_id) === employeeId
+      );
+
+      setLeaveRecords(myLeave);
+    } catch (error) {
+      console.error(
+        "Error loading leave records:",
+        error
+      );
+
+      // Keep the dashboard usable if leave fails.
+      setLeaveRecords([]);
+    }
+  };
+
+  /*
+   * Fetch payroll separately.
+   */
+  const fetchPayroll = async (
+    employeeId: number
+  ) => {
+    try {
+      const response = await fetch(
+        `${API}/payroll/`
+      );
+
+      if (!response.ok) {
+        throw new Error(
+          `Failed to load payroll. Status: ${response.status}`
+        );
+      }
+
+      const payrollData: Payroll[] =
+        await response.json();
+
+      const myPayroll = payrollData.filter(
+        (record: Payroll) =>
+          Number(record.employee_id) === employeeId
+      );
+
+      setPayroll(myPayroll);
+    } catch (error) {
+      console.error(
+        "Error loading payroll:",
+        error
+      );
+
+      // Keep the dashboard usable if payroll fails.
+      setPayroll([]);
+    }
+  };
+
+  /*
+   * Initial dashboard load.
    *
-   * The dashboard loads its data once when the page opens.
-   * Automatic 3-second refresh has been removed.
+   * 1. Load the employee first.
+   * 2. Render the dashboard as soon as the employee
+   *    information is available.
+   * 3. Load attendance, leave, and payroll separately.
+   *
+   * There is NO automatic 3-second refresh.
    */
   useEffect(() => {
+    let isMounted = true;
+
+    const loadDashboard = async () => {
+      try {
+        const currentEmployee =
+          await fetchEmployee();
+
+        if (!isMounted) {
+          return;
+        }
+
+        const employeeId = Number(
+          currentEmployee.employee_id
+        );
+
+        /*
+         * These requests are independent, so they can
+         * load at the same time without blocking the
+         * employee dashboard.
+         */
+        await Promise.all([
+          fetchAttendance(employeeId),
+          fetchLeave(employeeId),
+          fetchPayroll(employeeId),
+        ]);
+      } catch (error) {
+        console.error(
+          "Error loading employee dashboard:",
+          error
+        );
+      }
+    };
+
     const updateDate = () => {
       const now = new Date();
 
-      const manilaDate = new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Asia/Manila",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-      }).format(now);
+      const manilaDate =
+        new Intl.DateTimeFormat("en-CA", {
+          timeZone: "Asia/Manila",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(now);
 
-      const displayDate = new Intl.DateTimeFormat("en-PH", {
-        timeZone: "Asia/Manila",
-        weekday: "long",
-        month: "long",
-        day: "numeric",
-        year: "numeric",
-      }).format(now);
+      const displayDate =
+        new Intl.DateTimeFormat("en-PH", {
+          timeZone: "Asia/Manila",
+          weekday: "long",
+          month: "long",
+          day: "numeric",
+          year: "numeric",
+        }).format(now);
 
       setTodayString(manilaDate);
       setCurrentDate(displayDate);
     };
 
     updateDate();
-    fetchEmployeeDashboard();
+    loadDashboard();
+
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   /* =========================
@@ -249,9 +345,6 @@ export default function EmployeeDashboard() {
 
   /*
    * Find today's attendance.
-   *
-   * todayString is set inside useEffect,
-   * so it is NOT calculated during prerender.
    */
   const todayAttendance = attendance.find(
     (record) =>
@@ -298,7 +391,6 @@ export default function EmployeeDashboard() {
 
   /*
    * Safely format YYYY-MM-DD dates.
-   * This avoids timezone problems and Invalid Date.
    */
   const formatDate = (date: string | null) => {
     if (!date) {
@@ -372,6 +464,20 @@ export default function EmployeeDashboard() {
     )} ${suffix}`;
   };
 
+  /*
+   * Only wait for the employee information.
+   *
+   * Attendance, leave, and payroll can load after
+   * the dashboard is already visible.
+   */
+  if (loading) {
+    return null;
+  }
+
+  /*
+   * If the employee could not be found, keep the
+   * existing behavior instead of showing a broken page.
+   */
   if (!employee) {
     return null;
   }
