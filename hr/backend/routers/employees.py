@@ -2,7 +2,7 @@ from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from datetime import date
 from database import get_db_connection
-from auth import require_hr, require_admin
+from auth import current_user, require_hr, require_admin
 
 router = APIRouter(
     prefix="/employees",
@@ -42,6 +42,7 @@ class EmployeeUpdate(BaseModel):
 
 # =========================
 # GET ALL EMPLOYEES
+# HR ONLY
 # =========================
 
 @router.get("/")
@@ -103,7 +104,83 @@ def get_employees(
 
 
 # =========================
+# GET MY EMPLOYEE RECORD
+# ANY LOGGED-IN EMPLOYEE
+# =========================
+
+@router.get("/me")
+def get_my_employee(
+    user: dict = Depends(current_user)
+):
+
+    user_id = user.get("sub")
+
+    if not user_id:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid user session"
+        )
+
+    conn = get_db_connection()
+    cur = conn.cursor()
+
+    try:
+        cur.execute("""
+            SELECT
+                employee_id,
+                "UserID",
+                position_id,
+                first_name,
+                last_name,
+                birth_date,
+                contact_no,
+                email,
+                address,
+                hire_date,
+                employment_status
+            FROM "EmployeeRecords"
+            WHERE "UserID" = %s
+        """, (user_id,))
+
+        row = cur.fetchone()
+
+        if not row:
+            raise HTTPException(
+                status_code=404,
+                detail="Employee record not found"
+            )
+
+        return {
+            "employee_id": row[0],
+            "userid": row[1],
+            "position_id": row[2],
+            "first_name": row[3],
+            "last_name": row[4],
+            "birth_date": row[5],
+            "contact_no": row[6],
+            "email": row[7],
+            "address": row[8],
+            "hire_date": row[9],
+            "employment_status": row[10]
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=str(e)
+        )
+
+    finally:
+        cur.close()
+        conn.close()
+
+
+# =========================
 # GET ONE EMPLOYEE
+# HR ONLY
 # =========================
 
 @router.get("/{employee_id}")
@@ -171,6 +248,7 @@ def get_employee(
 
 # =========================
 # CREATE EMPLOYEE
+# HR ADMIN ONLY
 # =========================
 
 @router.post("/")
@@ -255,6 +333,7 @@ def create_employee(
 
 # =========================
 # UPDATE EMPLOYEE
+# HR ADMIN ONLY
 # =========================
 
 @router.put("/{employee_id}")
