@@ -122,6 +122,213 @@ export default function ReportsPage() {
   };
 
   /* =========================
+     CSV EXPORT HELPERS
+  ========================= */
+
+  const escapeCSV = (value: unknown) => {
+    if (value === null || value === undefined) {
+      return "";
+    }
+
+    const text = String(value);
+
+    if (
+      text.includes(",") ||
+      text.includes('"') ||
+      text.includes("\n")
+    ) {
+      return `"${text.replace(/"/g, '""')}"`;
+    }
+
+    return text;
+  };
+
+  const downloadCSV = (
+    filename: string,
+    headers: string[],
+    rows: unknown[][]
+  ) => {
+    const csvRows = [
+      headers.map(escapeCSV).join(","),
+      ...rows.map((row) =>
+        row.map(escapeCSV).join(",")
+      ),
+    ];
+
+    const csvContent = csvRows.join("\n");
+
+    const blob = new Blob(
+      [csvContent],
+      {
+        type: "text/csv;charset=utf-8;",
+      }
+    );
+
+    const url = URL.createObjectURL(blob);
+
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = filename;
+
+    document.body.appendChild(link);
+    link.click();
+
+    document.body.removeChild(link);
+
+    URL.revokeObjectURL(url);
+  };
+
+  /* =========================
+     EXPORT EMPLOYEE REPORT
+  ========================= */
+
+  const exportEmployees = () => {
+    const headers = [
+      "Employee ID",
+      "First Name",
+      "Last Name",
+      "Employment Status",
+    ];
+
+    const rows = employees.map((employee) => [
+      employee.employee_id,
+      employee.first_name,
+      employee.last_name,
+      employee.employment_status || "",
+    ]);
+
+    downloadCSV(
+      "employee-report.csv",
+      headers,
+      rows
+    );
+  };
+
+  /* =========================
+     EXPORT ATTENDANCE REPORT
+  ========================= */
+
+  const exportAttendance = () => {
+    const headers = [
+      "Attendance ID",
+      "Employee ID",
+      "Employee Name",
+      "Date",
+      "Time In",
+      "Time Out",
+      "Status",
+    ];
+
+    const rows = attendance.map((record) => [
+      record.attendance_id,
+      record.employee_id,
+      record.employee_name || "",
+      record.date,
+      record.time_in || "",
+      record.time_out || "",
+      record.status,
+    ]);
+
+    downloadCSV(
+      "attendance-report.csv",
+      headers,
+      rows
+    );
+  };
+
+  /* =========================
+     EXPORT LEAVE REPORT
+  ========================= */
+
+  const exportLeave = () => {
+    const headers = [
+      "Leave ID",
+      "Employee ID",
+      "Employee Name",
+      "Leave Type",
+      "Start Date",
+      "End Date",
+      "Reason",
+      "Status",
+    ];
+
+    const rows = leaveRecords.map((record) => [
+      record.leave_id,
+      record.employee_id,
+      record.employee_name || "",
+      record.leave_type,
+      record.start_date,
+      record.end_date,
+      record.reason,
+      record.status,
+    ]);
+
+    downloadCSV(
+      "leave-report.csv",
+      headers,
+      rows
+    );
+  };
+
+  /* =========================
+     EXPORT PAYROLL REPORT
+  ========================= */
+
+  const exportPayroll = () => {
+    const headers = [
+      "Payroll ID",
+      "Employee ID",
+      "Employee Name",
+      "Basic Salary",
+      "Pay Period",
+      "Overtime",
+      "Gross Salary",
+      "SSS",
+      "PhilHealth",
+      "Pag-IBIG",
+      "Deductions",
+      "Net Salary",
+      "Payroll Status",
+      "Payment Date",
+    ];
+
+    const rows = payroll.map((record) => [
+      record.payroll_id,
+      record.employee_id,
+      record.employee_name,
+      record.basic_salary,
+      record.pay_period,
+      record.overtime,
+      record.gross_salary,
+      record.sss,
+      record.philhealth,
+      record.pag_ibig,
+      record.deductions,
+      record.net_salary,
+      record.payroll_status,
+      record.payment_date || "",
+    ]);
+
+    downloadCSV(
+      "payroll-report.csv",
+      headers,
+      rows
+    );
+  };
+
+  /* =========================
+     EXPORT ALL REPORTS
+  ========================= */
+
+  const exportAllReports = () => {
+    exportEmployees();
+    exportAttendance();
+    exportLeave();
+    exportPayroll();
+  };
+
+  /* =========================
      EMPLOYEE SUMMARY
   ========================= */
 
@@ -288,6 +495,83 @@ export default function ReportsPage() {
         ) : (
 
           <>
+
+            {/* =========================
+                EXPORT / DOWNLOAD REPORTS
+            ========================= */}
+
+            <div className="record-card">
+
+              <div className="record-header">
+
+                <div>
+
+                  <h2>
+                    Export / Download Reports
+                  </h2>
+
+                  <p>
+                    Download HR reports as CSV
+                    files for viewing in Excel
+                    or other spreadsheet programs.
+                  </p>
+
+                </div>
+
+                <button
+                  type="button"
+                  className="view-button"
+                  onClick={exportAllReports}
+                >
+                  Download All
+                </button>
+
+              </div>
+
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: "0.7vw",
+                  padding: "0 1.5vw 1.5vw",
+                }}
+              >
+
+                <button
+                  type="button"
+                  className="view-button"
+                  onClick={exportEmployees}
+                >
+                  Employee Report
+                </button>
+
+                <button
+                  type="button"
+                  className="view-button"
+                  onClick={exportAttendance}
+                >
+                  Attendance Report
+                </button>
+
+                <button
+                  type="button"
+                  className="view-button"
+                  onClick={exportLeave}
+                >
+                  Leave Report
+                </button>
+
+                <button
+                  type="button"
+                  className="view-button"
+                  onClick={exportPayroll}
+                >
+                  Payroll Report
+                </button>
+
+              </div>
+
+            </div>
 
             {/* =========================
                 EMPLOYEE SUMMARY
