@@ -56,13 +56,13 @@ class StockLedger(Base):
 
     LoggedBy: Mapped[str] = mapped_column(
         String,
-        ForeignKey('"User"."UserID"'),
+        ForeignKey("User.UserID"),
         nullable=False,
     )
 
     ApprovedBy: Mapped[str | None] = mapped_column(
         String,
-        ForeignKey('"User"."UserID"'),
+        ForeignKey("User.UserID"),
         nullable=True,
     )
 
