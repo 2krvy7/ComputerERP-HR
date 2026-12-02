@@ -31,7 +31,7 @@ const DEPARTMENT_DASHBOARDS: Record<string, string | null> = {
   Finance: null,
   Management: null,
   Procurement: null,
-  Production: null,
+  PD: "https://computer-erp-production.vercel.app/dashboard",
 };
 
 const NAV = [
