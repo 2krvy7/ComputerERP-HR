@@ -1,6 +1,7 @@
 "use client";
 
 import HRISSidebar from "@/components/HRISSidebar";
+import { getUser } from "@/components/AuthGate";
 import { useEffect, useState } from "react";
 import "./employee.css";
 
@@ -30,6 +31,9 @@ export default function EmployeesPage() {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [positions, setPositions] = useState<Position[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // Current user / role
+  const [isAdmin, setIsAdmin] = useState(false);
 
   // Current date
   const [currentDate, setCurrentDate] = useState("");
@@ -110,6 +114,15 @@ export default function EmployeesPage() {
   // =========================
 
   useEffect(() => {
+    const user = getUser();
+
+    if (
+      user?.role === "Admin" ||
+      user?.role === "SuperAdmin"
+    ) {
+      setIsAdmin(true);
+    }
+
     setCurrentDate(
       new Date().toLocaleDateString("en-US", {
         weekday: "long",
@@ -128,6 +141,10 @@ export default function EmployeesPage() {
   // =========================
 
   const handleEditClick = (employee: Employee) => {
+    if (!isAdmin) {
+      return;
+    }
+
     setEditingEmployeeId(employee.employee_id);
 
     setEditForm({
@@ -164,6 +181,10 @@ export default function EmployeesPage() {
 
   const handleEditSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (!isAdmin) {
+      return;
+    }
 
     if (editingEmployeeId === null) {
       return;
@@ -218,6 +239,10 @@ export default function EmployeesPage() {
   // =========================
 
   const handleArchive = async (employee: Employee) => {
+    if (!isAdmin) {
+      return;
+    }
+
     const confirmed = window.confirm(
       `Are you sure you want to archive ${employee.first_name} ${employee.last_name}?`
     );
@@ -274,6 +299,10 @@ export default function EmployeesPage() {
   // =========================
 
   const handleRestore = async (employee: Employee) => {
+    if (!isAdmin) {
+      return;
+    }
+
     const confirmed = window.confirm(
       `Are you sure you want to restore ${employee.first_name} ${employee.last_name}?`
     );
@@ -543,15 +572,17 @@ export default function EmployeesPage() {
             </div>
 
             {/* ARCHIVED EMPLOYEES BUTTON */}
-            <button
-              className="edit-button"
-              onClick={() => {
-                setArchiveSearch("");
-                setShowArchiveModal(true);
-              }}
-            >
-              Archived Employees
-            </button>
+            {isAdmin && (
+              <button
+                className="edit-button"
+                onClick={() => {
+                  setArchiveSearch("");
+                  setShowArchiveModal(true);
+                }}
+              >
+                Archived Employees
+              </button>
+            )}
           </div>
 
           {/* FILTERS */}
@@ -677,23 +708,27 @@ export default function EmployeesPage() {
 
                         <td>
                           <div className="actions">
-                            <button
-                              className="edit-button"
-                              onClick={() =>
-                                handleEditClick(employee)
-                              }
-                            >
-                              Edit
-                            </button>
+                            {isAdmin && (
+                              <>
+                                <button
+                                  className="edit-button"
+                                  onClick={() =>
+                                    handleEditClick(employee)
+                                  }
+                                >
+                                  Edit
+                                </button>
 
-                            <button
-                              className="delete-button"
-                              onClick={() =>
-                                handleArchive(employee)
-                              }
-                            >
-                              Archive
-                            </button>
+                                <button
+                                  className="delete-button"
+                                  onClick={() =>
+                                    handleArchive(employee)
+                                  }
+                                >
+                                  Archive
+                                </button>
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -715,7 +750,7 @@ export default function EmployeesPage() {
           ARCHIVED EMPLOYEES MODAL
       ========================= */}
 
-      {showArchiveModal && (
+      {showArchiveModal && isAdmin && (
         <div
           className="modal-overlay"
           onClick={() => setShowArchiveModal(false)}
@@ -850,7 +885,7 @@ export default function EmployeesPage() {
           EDIT EMPLOYEE MODAL
       ========================= */}
 
-      {showEditModal && (
+      {showEditModal && isAdmin && (
         <div
           className="modal-overlay"
           onClick={() => setShowEditModal(false)}

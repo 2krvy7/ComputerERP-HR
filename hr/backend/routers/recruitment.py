@@ -1,7 +1,8 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from datetime import date
 from database import get_db_connection
+from auth import require_hr, require_admin
 
 router = APIRouter(
     prefix="/recruitment",
@@ -89,7 +90,9 @@ def get_employee_position_id(cursor):
 # =========================
 
 @router.get("/")
-def get_recruitment():
+def get_recruitment(
+    user: dict = Depends(require_hr)
+):
 
     conn = get_db_connection()
     cursor = conn.cursor()
@@ -150,7 +153,10 @@ def get_recruitment():
 # =========================
 
 @router.get("/{recruitment_id}")
-def get_recruitment_by_id(recruitment_id: int):
+def get_recruitment_by_id(
+    recruitment_id: int,
+    user: dict = Depends(require_hr)
+):
 
     conn = get_db_connection()
     cursor = conn.cursor()
@@ -214,7 +220,10 @@ def get_recruitment_by_id(recruitment_id: int):
 # =========================
 
 @router.post("/")
-def create_recruitment(data: RecruitmentCreate):
+def create_recruitment(
+    data: RecruitmentCreate,
+    user: dict = Depends(require_admin)
+):
 
     conn = get_db_connection()
     cursor = conn.cursor()
@@ -344,7 +353,8 @@ def create_recruitment(data: RecruitmentCreate):
 @router.patch("/{recruitment_id}/process")
 def update_recruitment_process(
     recruitment_id: int,
-    data: RecruitmentProcessUpdate
+    data: RecruitmentProcessUpdate,
+    user: dict = Depends(require_admin)
 ):
 
     conn = get_db_connection()
@@ -444,7 +454,8 @@ def update_recruitment_process(
 @router.put("/{recruitment_id}")
 def update_recruitment(
     recruitment_id: int,
-    data: RecruitmentUpdate
+    data: RecruitmentUpdate,
+    user: dict = Depends(require_admin)
 ):
 
     conn = get_db_connection()
@@ -559,7 +570,10 @@ def update_recruitment(
 # =========================
 
 @router.delete("/{recruitment_id}")
-def delete_recruitment(recruitment_id: int):
+def delete_recruitment(
+    recruitment_id: int,
+    user: dict = Depends(require_admin)
+):
 
     conn = get_db_connection()
     cursor = conn.cursor()

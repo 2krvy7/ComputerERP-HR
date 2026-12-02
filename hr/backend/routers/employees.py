@@ -1,7 +1,8 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from datetime import date
 from database import get_db_connection
+from auth import require_hr, require_admin
 
 router = APIRouter(
     prefix="/employees",
@@ -44,7 +45,9 @@ class EmployeeUpdate(BaseModel):
 # =========================
 
 @router.get("/")
-def get_employees():
+def get_employees(
+    user: dict = Depends(require_hr)
+):
 
     conn = get_db_connection()
     cur = conn.cursor()
@@ -104,7 +107,10 @@ def get_employees():
 # =========================
 
 @router.get("/{employee_id}")
-def get_employee(employee_id: int):
+def get_employee(
+    employee_id: int,
+    user: dict = Depends(require_hr)
+):
 
     conn = get_db_connection()
     cur = conn.cursor()
@@ -168,7 +174,10 @@ def get_employee(employee_id: int):
 # =========================
 
 @router.post("/")
-def create_employee(employee: EmployeeCreate):
+def create_employee(
+    employee: EmployeeCreate,
+    user: dict = Depends(require_admin)
+):
 
     conn = get_db_connection()
     cur = conn.cursor()
@@ -179,10 +188,10 @@ def create_employee(employee: EmployeeCreate):
         # CREATE EMPLOYEE RECORD
         # ---------------------------------
         #
-        # UserID is intentionally NULL when
-        # the employee is created.
+        # UserID can be NULL when the employee
+        # is created.
         #
-        # The Superadmin will assign the
+        # The Superadmin can assign the
         # UserID later.
         # ---------------------------------
 
@@ -251,7 +260,8 @@ def create_employee(employee: EmployeeCreate):
 @router.put("/{employee_id}")
 def update_employee(
     employee_id: int,
-    employee: EmployeeUpdate
+    employee: EmployeeUpdate,
+    user: dict = Depends(require_admin)
 ):
 
     conn = get_db_connection()
@@ -319,17 +329,6 @@ def update_employee(
         # the old hire date, attendance records
         # before the new hire date are no longer
         # valid for this employee.
-        #
-        # Example:
-        #
-        # Old hire date: Jan 10
-        # New hire date: Nov 10
-        #
-        # Delete:
-        # Jan 10 - Nov 9
-        #
-        # Keep:
-        # Nov 10 onward
         # ---------------------------------
 
         if (

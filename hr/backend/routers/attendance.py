@@ -1,8 +1,9 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from datetime import date, time, datetime, timedelta
 from zoneinfo import ZoneInfo
 from database import get_db_connection
+from auth import require_hr, require_admin
 
 router = APIRouter(
     prefix="/attendance",
@@ -126,7 +127,9 @@ def mark_missing_days_absent(conn, cur):
 # =========================================================
 
 @router.get("/")
-def get_attendance():
+def get_attendance(
+    user: dict = Depends(require_hr)
+):
 
     conn = get_db_connection()
     cur = conn.cursor()
@@ -190,7 +193,10 @@ def get_attendance():
 # =========================================================
 
 @router.get("/{attendance_id}")
-def get_attendance_record(attendance_id: int):
+def get_attendance_record(
+    attendance_id: int,
+    user: dict = Depends(require_hr)
+):
 
     conn = get_db_connection()
     cur = conn.cursor()
@@ -246,6 +252,12 @@ def get_attendance_record(attendance_id: int):
 
 # =========================================================
 # EMPLOYEE TIME IN
+# =========================================================
+# Kept unchanged for now because this endpoint is used
+# by the employee dashboard.
+#
+# We will secure employee identity separately after the
+# HR admin/staff restrictions are finished.
 # =========================================================
 
 @router.post("/time-in")
@@ -378,6 +390,9 @@ def employee_time_in(request: TimeInRequest):
 # =========================================================
 # EMPLOYEE TIME OUT
 # =========================================================
+# Kept unchanged for now because this endpoint is used
+# by the employee dashboard.
+# =========================================================
 
 @router.put("/time-out/{attendance_id}")
 def employee_time_out(attendance_id: int):
@@ -470,7 +485,10 @@ def employee_time_out(attendance_id: int):
 # =========================================================
 
 @router.post("/")
-def create_attendance(attendance: AttendanceCreate):
+def create_attendance(
+    attendance: AttendanceCreate,
+    user: dict = Depends(require_admin)
+):
 
     conn = get_db_connection()
     cur = conn.cursor()
@@ -564,7 +582,8 @@ def create_attendance(attendance: AttendanceCreate):
 @router.put("/{attendance_id}")
 def update_attendance(
     attendance_id: int,
-    attendance: AttendanceUpdate
+    attendance: AttendanceUpdate,
+    user: dict = Depends(require_admin)
 ):
 
     conn = get_db_connection()
@@ -673,7 +692,10 @@ def update_attendance(
 # =========================================================
 
 @router.delete("/{attendance_id}")
-def delete_attendance(attendance_id: int):
+def delete_attendance(
+    attendance_id: int,
+    user: dict = Depends(require_admin)
+):
 
     conn = get_db_connection()
     cur = conn.cursor()

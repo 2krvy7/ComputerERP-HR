@@ -1,6 +1,7 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from database import get_db_connection
+from auth import require_hr, require_admin
 
 router = APIRouter(
     prefix="/applicants",
@@ -26,8 +27,13 @@ class ApplicantUpdate(BaseModel):
     status: str
 
 
+# =========================================================
+# GET ALL APPLICANTS
+# HR Admin / HR Staff / SuperAdmin
+# =========================================================
+
 @router.get("/")
-def get_applicants():
+def get_applicants(user: dict = Depends(require_hr)):
     conn = get_db_connection()
     cursor = conn.cursor()
 
@@ -67,8 +73,16 @@ def get_applicants():
     return applicants
 
 
+# =========================================================
+# GET ONE APPLICANT
+# HR Admin / HR Staff / SuperAdmin
+# =========================================================
+
 @router.get("/{applicant_id}")
-def get_applicant(applicant_id: int):
+def get_applicant(
+    applicant_id: int,
+    user: dict = Depends(require_hr)
+):
     conn = get_db_connection()
     cursor = conn.cursor()
 
@@ -109,8 +123,16 @@ def get_applicant(applicant_id: int):
     return dict(zip(columns, row))
 
 
+# =========================================================
+# CREATE APPLICANT
+# HR Admin / SuperAdmin
+# =========================================================
+
 @router.post("/")
-def create_applicant(applicant: ApplicantCreate):
+def create_applicant(
+    applicant: ApplicantCreate,
+    user: dict = Depends(require_admin)
+):
     conn = get_db_connection()
     cursor = conn.cursor()
 
@@ -148,10 +170,16 @@ def create_applicant(applicant: ApplicantCreate):
     }
 
 
+# =========================================================
+# UPDATE APPLICANT
+# HR Admin / SuperAdmin
+# =========================================================
+
 @router.put("/{applicant_id}")
 def update_applicant(
     applicant_id: int,
-    applicant: ApplicantUpdate
+    applicant: ApplicantUpdate,
+    user: dict = Depends(require_admin)
 ):
     conn = get_db_connection()
     cursor = conn.cursor()
@@ -195,8 +223,16 @@ def update_applicant(
     }
 
 
+# =========================================================
+# DELETE APPLICANT
+# HR Admin / SuperAdmin
+# =========================================================
+
 @router.delete("/{applicant_id}")
-def delete_applicant(applicant_id: int):
+def delete_applicant(
+    applicant_id: int,
+    user: dict = Depends(require_admin)
+):
     conn = get_db_connection()
     cursor = conn.cursor()
 

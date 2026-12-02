@@ -1,6 +1,7 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from database import get_db_connection
+from auth import require_hr, require_admin
 
 router = APIRouter(
     prefix="/positions",
@@ -15,7 +16,9 @@ class PositionCreate(BaseModel):
 
 # GET all positions
 @router.get("/")
-def get_positions():
+def get_positions(
+    user: dict = Depends(require_hr)
+):
 
     conn = get_db_connection()
     cur = conn.cursor()
@@ -56,7 +59,10 @@ def get_positions():
 
 # GET one position
 @router.get("/{position_id}")
-def get_position(position_id: int):
+def get_position(
+    position_id: int,
+    user: dict = Depends(require_hr)
+):
 
     conn = get_db_connection()
     cur = conn.cursor()
@@ -101,7 +107,10 @@ def get_position(position_id: int):
 
 # CREATE position
 @router.post("/")
-def create_position(position: PositionCreate):
+def create_position(
+    position: PositionCreate,
+    user: dict = Depends(require_admin)
+):
 
     conn = get_db_connection()
     cur = conn.cursor()

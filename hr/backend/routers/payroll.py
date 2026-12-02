@@ -1,7 +1,8 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from datetime import datetime
 from database import get_db_connection
+from auth import require_hr, require_admin
 import calendar
 import re
 
@@ -512,7 +513,8 @@ def calculate_payroll(
     employee_id: int,
     pay_period: str,
     overtime: float = 0,
-    deductions: float = 0
+    deductions: float = 0,
+    user: dict = Depends(require_hr)
 ):
 
     try:
@@ -608,7 +610,9 @@ def calculate_payroll(
 # =========================================================
 
 @router.get("/")
-def get_payroll():
+def get_payroll(
+    user: dict = Depends(require_hr)
+):
 
     conn = get_db_connection()
     cur = conn.cursor()
@@ -833,7 +837,10 @@ def get_payroll():
 # =========================================================
 
 @router.get("/{payroll_id}")
-def get_single_payroll(payroll_id: int):
+def get_single_payroll(
+    payroll_id: int,
+    user: dict = Depends(require_hr)
+):
 
     conn = get_db_connection()
     cur = conn.cursor()
@@ -991,7 +998,10 @@ def get_single_payroll(payroll_id: int):
 # =========================================================
 
 @router.post("/")
-def create_payroll(data: PayrollCreate):
+def create_payroll(
+    data: PayrollCreate,
+    user: dict = Depends(require_admin)
+):
 
     conn = get_db_connection()
     cur = conn.cursor()
@@ -1088,7 +1098,8 @@ def create_payroll(data: PayrollCreate):
 @router.put("/{payroll_id}")
 def update_payroll(
     payroll_id: int,
-    data: PayrollUpdate
+    data: PayrollUpdate,
+    user: dict = Depends(require_admin)
 ):
 
     conn = get_db_connection()
@@ -1192,7 +1203,10 @@ def update_payroll(
 # =========================================================
 
 @router.delete("/{payroll_id}")
-def delete_payroll(payroll_id: int):
+def delete_payroll(
+    payroll_id: int,
+    user: dict = Depends(require_admin)
+):
 
     conn = get_db_connection()
     cur = conn.cursor()
