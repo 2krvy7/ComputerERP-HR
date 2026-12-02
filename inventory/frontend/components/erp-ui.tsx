@@ -305,6 +305,7 @@ export function DataList<T>({
   error,
   emptyText,
   pageSize = 5,
+  actionPosition = "start",
 }: {
   rows: T[];
   columns: Column<T>[];
@@ -313,6 +314,8 @@ export function DataList<T>({
   error?: string;
   emptyText: string;
   pageSize?: number;
+  /** "start": Action column sits right after the first column (desktop). "end": far right. */
+  actionPosition?: "start" | "end";
 }) {
   const pg = usePagination(rows, pageSize);
 
@@ -323,6 +326,11 @@ export function DataList<T>({
   const primary = columns.find((c) => c.primary);
   const actions = columns.filter((c) => c.action);
   const rest = columns.filter((c) => !c.primary && !c.action);
+  const desktopColumns =
+    actionPosition === "start" && primary
+      ? [primary, ...actions, ...rest]
+      : columns;
+  const actionAlign = actionPosition === "end" ? "text-right" : "";
 
   return (
     <div>
@@ -331,10 +339,10 @@ export function DataList<T>({
         <table className="w-full text-left text-sm">
           <thead className="bg-[#F2F7F8] text-[#2B4D55]">
             <tr>
-              {columns.map((c, i) => (
+              {desktopColumns.map((c, i) => (
                 <th
                   key={i}
-                  className={`whitespace-nowrap px-4 py-3 font-semibold ${c.action ? "text-right" : ""}`}
+                  className={`whitespace-nowrap px-4 py-3 font-semibold ${c.action ? actionAlign : ""}`}
                 >
                   {c.header}
                 </th>
@@ -344,10 +352,11 @@ export function DataList<T>({
           <tbody>
             {pg.pageItems.map((row) => (
               <tr key={rowKey(row)} className="border-t border-[#DCE7EA] text-[#1F3338]">
-                {columns.map((c, i) => (
+                {desktopColumns.map((c, i) => (
                   <td
                     key={i}
-                    className={`px-4 py-3 align-middle ${c.action ? "text-right" : ""}`}
+                    // Smaller buttons inside the desktop table; phone cards keep big tap targets.
+                    className={`px-4 py-3 align-middle ${c.action ? `${actionAlign} [&_button]:min-h-9 [&_button]:px-4` : ""}`}
                   >
                     {c.cell(row)}
                   </td>
