@@ -267,7 +267,7 @@ const descriptions: Record<string, string> = {
   "Production Updates": "Production progress.",
   "Finished Goods Received": "Inspect finished products from Production.",
   "Sales Orders": "New customer orders waiting for Inventory acceptance.",
-  "Preparing Orders": "Accepted orders: check stock, prepare and release to Sales.",
+  "Preparing Orders": "Orders forwarded by Sales: check stock, prepare, then release to Sales.",
   "Sales Returns": "Inspect returned products and record accepted items.",
 };
 
@@ -493,6 +493,24 @@ function InspectionModal({
         </Field>
       </div>
 
+      {(() => {
+        // Live preview of the agreed inspection rule:
+        // Damaged -> nothing enters sellable stock; otherwise only the accepted quantity.
+        const q = Number(qty);
+        if (qty.trim() === "" || !Number.isInteger(q) || q < 0 || q > maxQty) return null;
+        const usable = condition === "Damaged" ? 0 : q;
+        return (
+          <p className="mt-4 rounded-lg bg-[#F2F7F8] p-3 text-sm text-[#1F3338]">
+            Added to sellable stock: <b>{usable}</b> · Not added: <b>{maxQty - usable}</b>
+            {condition === "Damaged" && q > 0 && (
+              <span className="mt-1 block text-[13px] text-[#4A656B]">
+                Damaged items never enter sellable stock.
+              </span>
+            )}
+          </p>
+        );
+      })()}
+
       {error && <FormError>{error}</FormError>}
     </Modal>
   );
@@ -568,11 +586,12 @@ export default function OrdersPage() {
     "Upcoming Requests": upcoming.data.length,
     Procurement: pendingGoods,
     Production: materialRequests.data.length + finishedGoods.data.length,
-    Sales: pendingSales.length + salesReturns.data.length,
+    Sales: pendingSales.length + salesReturns.data.length + salesOrders.data.filter((o) => o.status === "Waiting for Stock" || o.status === "Preparing").length,
     "Goods Received": pendingGoods,
     "Material Requests": materialRequests.data.length,
     "Finished Goods Received": finishedGoods.data.length,
     "Sales Orders": pendingSales.length,
+    "Preparing Orders": salesOrders.data.filter((o) => o.status === "Waiting for Stock" || o.status === "Preparing").length,
     "Sales Returns": salesReturns.data.length,
   };
 
@@ -619,6 +638,7 @@ export default function OrdersPage() {
       quantity_received: v.quantity,
       item_condition: v.condition,
       remarks: v.remarks || null,
+      ...(v.reorderLevel !== null ? { reorder_level: v.reorderLevel } : {}),
     });
     notify("Goods Received and stock confirmation completed.");
     setGrTarget(null);
@@ -630,6 +650,7 @@ export default function OrdersPage() {
       quantity_received: v.quantity,
       item_condition: v.condition,
       remarks: v.remarks || null,
+      ...(v.reorderLevel !== null ? { reorder_level: v.reorderLevel } : {}),
     });
     notify("Finished Goods inspection confirmed.");
     setFgTarget(null);
@@ -815,7 +836,7 @@ export default function OrdersPage() {
     { header: "Order Date", cell: (r) => date(r.order_date) },
     { header: "Items", cell: (r) => r.items.length },
     { header: "Total", cell: (r) => peso(r.total_amount) },
-    { header: "Status", cell: (r) => <Badge tone={r.status === "Pending" ? "yellow" : r.status === "Waiting for Stock" ? "red" : r.status === "Released to Sales" || r.status === "Completed" ? "green" : "blue"}>{r.status}</Badge> },
+    { header: "Status", cell: (r) => <Badge tone={r.status === "Pending" ? "yellow" : r.status === "Waiting for Stock" ? "yellow" : r.status === "Released to Sales" || r.status === "Completed" ? "green" : "blue"}>{r.status}</Badge> },
     {
       header: "Action",
       action: true,
@@ -1028,7 +1049,8 @@ export default function OrdersPage() {
           ]}
           maxQty={grTarget.RequestedQuantity}
           qtyLabel="Quantity received"
-          shortfallNeedsRemarks={false}
+          shortfallNeedsRemarks
+          askReorder
           submitLabel="Confirm Stock"
           onSubmit={(v) => confirmGoodsReceived(grTarget, v)}
           onClose={() => setGrTarget(null)}
@@ -1048,6 +1070,7 @@ export default function OrdersPage() {
           qtyLabel="Accepted quantity"
           defaultQty={String(fgTarget.QuantityProduced)}
           shortfallNeedsRemarks
+          askReorder
           submitLabel="Confirm Inspection"
           onSubmit={(v) => confirmFinishedGood(fgTarget, v)}
           onClose={() => setFgTarget(null)}
@@ -1170,7 +1193,7 @@ export default function OrdersPage() {
                     Accept Order
                   </button>
                 )}
-                {(soTarget.status === "Accepted" || soTarget.status === "Waiting for Stock") && (
+                {soTarget.status === "Waiting for Stock" && (
                   <button type="button" className={btnPrimary} onClick={() => askSalesAction(soTarget, "prepare")}>
                     Check Stock / Prepare
                   </button>
@@ -1210,14 +1233,23 @@ export default function OrdersPage() {
             </h3>
             <DataList rows={soTarget.items} columns={itemCols} rowKey={(i) => i.IM_ID} emptyText="No items." pageSize={50} />
 
+            {soTarget.status === "Accepted" && (
+              <p className="mt-4 text-sm font-medium text-[#4A656B]">
+                Accepted by Sales. Sales will forward it to Inventory for stock checking.
+              </p>
+            )}
             {soTarget.status === "Waiting for Stock" && (
               <p className="mt-4 text-sm font-medium text-amber-700">
-                Waiting for enough Finished Goods stock. Sales confirms the actual reservation.
+                Forwarded by Sales. Check the stock, then press Check Stock / Prepare.
               </p>
             )}
             {soTarget.status === "Released to Sales" && (
               <p className="mt-4 text-sm font-semibold text-green-700">
-                PC released to Sales. Waiting for customer pickup.
+                {soTarget.delivery_status === "received-customer"
+                  ? "The customer has received this order."
+                  : soTarget.delivery_status === "received-sales"
+                    ? "Sales has received the PC. Waiting for customer pickup."
+                    : "PC released to Sales. Waiting for Sales to receive it."}
               </p>
             )}
           </Modal>
