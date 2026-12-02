@@ -25,7 +25,6 @@ const COLORS = {
 };
 
 // Department dashboard links
-// Add the Vercel URLs later.
 const DEPARTMENT_DASHBOARDS: Record<string, string | null> = {
   HR: null,
   Inventory: "https://computer-erp-inventory-frontend.vercel.app/",
@@ -36,10 +35,26 @@ const DEPARTMENT_DASHBOARDS: Record<string, string | null> = {
 };
 
 const NAV = [
-  { label: "Dashboard", href: "/employee-dashboard", Icon: LayoutDashboard },
-  { label: "My Attendance", href: "/employee-attendance", Icon: Clock3 },
-  { label: "My Leave", href: "/employee-leave", Icon: CalendarDays },
-  { label: "My Payroll", href: "/employee-payroll", Icon: Wallet },
+  {
+    label: "Dashboard",
+    href: "/employee-dashboard",
+    Icon: LayoutDashboard,
+  },
+  {
+    label: "My Attendance",
+    href: "/employee-attendance",
+    Icon: Clock3,
+  },
+  {
+    label: "My Leave",
+    href: "/employee-leave",
+    Icon: CalendarDays,
+  },
+  {
+    label: "My Payroll",
+    href: "/employee-payroll",
+    Icon: Wallet,
+  },
 ];
 
 type Props = {
@@ -77,7 +92,10 @@ export default function EmployeeSidebar({
 
   useEffect(() => {
     const user = getUser();
-    if (!user) return;
+
+    if (!user) {
+      return;
+    }
 
     if (user.username) {
       setDisplayUsername(user.username);
@@ -88,7 +106,6 @@ export default function EmployeeSidebar({
     }
 
     if (user.department) {
-      // Normalize department name
       setDepartment(user.department.trim());
     }
   }, []);
@@ -100,7 +117,6 @@ export default function EmployeeSidebar({
   useEffect(() => {
     const fetchEmployeeName = async () => {
       try {
-        // EMP-002 -> 2
         const employeeId = Number(
           String(userId).replace("EMP-", "").trim()
         );
@@ -118,7 +134,8 @@ export default function EmployeeSidebar({
         const employees: Employee[] = await response.json();
 
         const currentEmployee = employees.find(
-          (employee) => Number(employee.employee_id) === employeeId
+          (employee) =>
+            Number(employee.employee_id) === employeeId
         );
 
         if (currentEmployee) {
@@ -127,7 +144,6 @@ export default function EmployeeSidebar({
           );
         }
       } catch (error) {
-        // Keep the name already shown if the request fails
         console.error("Error fetching employee name:", error);
       }
     };
@@ -136,30 +152,42 @@ export default function EmployeeSidebar({
   }, [userId]);
 
   // ==========================
-  // GET DEPARTMENT DASHBOARD
+  // DEPARTMENT DASHBOARD
   // ==========================
 
-  const normalizedDepartment = department?.trim();
+  const getDepartmentKey = () => {
+    if (!department) {
+      return null;
+    }
 
-  const departmentKey = normalizedDepartment
-    ? Object.keys(DEPARTMENT_DASHBOARDS).find(
-        (key) =>
-          key.toLowerCase() === normalizedDepartment.toLowerCase()
-      )
-    : null;
+    const normalizedDepartment = department
+      .trim()
+      .toLowerCase();
+
+    const matchingDepartment = Object.keys(
+      DEPARTMENT_DASHBOARDS
+    ).find(
+      (key) => key.toLowerCase() === normalizedDepartment
+    );
+
+    return matchingDepartment ?? null;
+  };
+
+  const departmentKey = getDepartmentKey();
 
   const dashboardUrl = departmentKey
     ? DEPARTMENT_DASHBOARDS[departmentKey]
     : null;
 
-  const hasDashboard = !!dashboardUrl;
-
-  // ==========================
-  // BACK TO DEPARTMENT DASHBOARD
-  // ==========================
-
   const handleBackToDashboard = () => {
+    console.log("Department:", department);
+    console.log("Department Key:", departmentKey);
+    console.log("Dashboard URL:", dashboardUrl);
+
     if (!dashboardUrl) {
+      console.log(
+        "No dashboard URL is configured for this department."
+      );
       return;
     }
 
@@ -328,11 +356,10 @@ export default function EmployeeSidebar({
       {/* Push buttons to bottom */}
       <div style={{ flexGrow: 1 }} />
 
-      {/* Back to Department Dashboard */}
+      {/* Back to Department */}
       <button
         type="button"
         onClick={handleBackToDashboard}
-        disabled={!hasDashboard}
         onMouseEnter={() => setHoverDashboard(true)}
         onMouseLeave={() => setHoverDashboard(false)}
         style={{
@@ -347,12 +374,11 @@ export default function EmployeeSidebar({
           padding: "0 1.64vw",
           fontSize: "0.75vw",
           fontFamily: "inherit",
-          cursor: hasDashboard ? "pointer" : "default",
-          opacity: hasDashboard ? 1 : 0.6,
-          filter:
-            hoverDashboard && hasDashboard
-              ? "brightness(1.12)"
-              : "none",
+          cursor: "pointer",
+          opacity: 1,
+          filter: hoverDashboard
+            ? "brightness(1.12)"
+            : "none",
           transition: "filter 0.15s",
         }}
       >
@@ -363,7 +389,7 @@ export default function EmployeeSidebar({
           }}
         />
 
-        Back to {departmentKey || "Department"}
+        Back to {departmentKey || department || "Department"}
       </button>
 
       {/* Logout */}
@@ -386,7 +412,9 @@ export default function EmployeeSidebar({
           fontSize: "0.75vw",
           fontFamily: "inherit",
           cursor: "pointer",
-          filter: hoverLogout ? "brightness(1.12)" : "none",
+          filter: hoverLogout
+            ? "brightness(1.12)"
+            : "none",
           transition: "filter 0.15s",
         }}
       >
