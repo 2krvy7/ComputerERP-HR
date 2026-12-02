@@ -59,8 +59,15 @@ def require_hr(user: dict = Depends(current_user)) -> dict:
     if user.get("role") == "SuperAdmin":
         return user
 
-    # HR department can access HR
+    # Only HR department can access HR
     if user.get("department") != DEPT:
+        raise HTTPException(
+            status_code=403,
+            detail="You don't have access to HR"
+        )
+
+    # HR Admin and HR Staff can both access HR
+    if user.get("role") not in ("Admin", "Staff"):
         raise HTTPException(
             status_code=403,
             detail="You don't have access to HR"
@@ -74,10 +81,34 @@ def require_hr(user: dict = Depends(current_user)) -> dict:
 # =========================
 
 def require_admin(user: dict = Depends(require_hr)) -> dict:
-    if user.get("role") not in ("Admin", "SuperAdmin"):
+    # SuperAdmin has full access
+    if user.get("role") == "SuperAdmin":
+        return user
+
+    # Only HR Admin can use admin-only functions
+    if user.get("role") != "Admin":
         raise HTTPException(
             status_code=403,
-            detail="Admins only"
+            detail="HR Admin access required"
         )
 
     return user
+
+
+# =========================
+# REQUIRE HR STAFF
+# =========================
+
+def require_staff(user: dict = Depends(require_hr)) -> dict:
+    # SuperAdmin can access everything
+    if user.get("role") == "SuperAdmin":
+        return user
+
+    # HR Admin can also access staff-level functions
+    if user.get("role") in ("Admin", "Staff"):
+        return user
+
+    raise HTTPException(
+        status_code=403,
+        detail="HR Staff access required"
+    )
