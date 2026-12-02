@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import EmployeeSidebar from "../../components/EmployeeSidebar";
-import { getUser } from "../../components/AuthGate";
 import "./employee-attendance.css";
 
 const API = process.env.NEXT_PUBLIC_API_URL!;
@@ -85,66 +84,48 @@ export default function EmployeeAttendancePage() {
 
   const fetchEmployeeAttendance = async () => {
     try {
-      const loggedInUser = getUser();
-
-      if (!loggedInUser || !loggedInUser.sub) {
-        throw new Error(
-          "Logged-in user information could not be found."
-        );
-      }
-
-      const loggedInUserId = String(loggedInUser.sub);
-
-      // Fetch employees and attendance
-      const [
-        employeesResponse,
-        attendanceResponse,
-      ] = await Promise.all([
-        fetch(`${API}/employees/`),
-        fetch(`${API}/attendance/`),
-      ]);
-
-      if (
-        !employeesResponse.ok ||
-        !attendanceResponse.ok
-      ) {
-        throw new Error(
-          "Failed to load employee attendance."
-        );
-      }
-
-      const [
-        employeesData,
-        attendanceData,
-      ] = await Promise.all([
-        employeesResponse.json(),
-        attendanceResponse.json(),
-      ]);
-
-      // Find the employee connected to the logged-in UserID
-      const currentEmployee = employeesData.find(
-        (emp: Employee) =>
-          String(emp.userid ?? "") === loggedInUserId
+      /*
+       * /employees/me returns only the employee record
+       * belonging to the logged-in user.
+       */
+      const employeeResponse = await fetch(
+        `${API}/employees/me`
       );
+
+      if (!employeeResponse.ok) {
+        throw new Error(
+          `Failed to load employee information. Status: ${employeeResponse.status}`
+        );
+      }
+
+      const currentEmployee: Employee =
+        await employeeResponse.json();
 
       if (!currentEmployee) {
         throw new Error(
-          `Employee record not found for UserID ${loggedInUserId}.`
+          "Employee record not found."
         );
       }
 
-      const currentEmployeeId = Number(
-        currentEmployee.employee_id
+      /*
+       * /attendance/me returns only attendance
+       * belonging to the logged-in employee.
+       */
+      const attendanceResponse = await fetch(
+        `${API}/attendance/me`
       );
 
-      // Only get attendance belonging to the logged-in employee
-      const myAttendance = attendanceData.filter(
-        (record: Attendance) =>
-          Number(record.employee_id) === currentEmployeeId
-      );
+      if (!attendanceResponse.ok) {
+        throw new Error(
+          `Failed to load attendance. Status: ${attendanceResponse.status}`
+        );
+      }
+
+      const attendanceData: Attendance[] =
+        await attendanceResponse.json();
 
       setEmployee(currentEmployee);
-      setAttendance(myAttendance);
+      setAttendance(attendanceData);
     } catch (error) {
       console.error(
         "Error loading employee attendance:",
@@ -420,6 +401,7 @@ export default function EmployeeAttendancePage() {
         return "status-absent";
 
       case "leave":
+      case "on leave":
         return "status-leave";
 
       default:

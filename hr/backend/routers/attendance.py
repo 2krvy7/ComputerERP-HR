@@ -3,7 +3,7 @@ from pydantic import BaseModel
 from datetime import date, time, datetime, timedelta
 from zoneinfo import ZoneInfo
 from database import get_db_connection
-from auth import require_hr, require_admin
+from auth import current_user, require_hr, require_admin
 
 router = APIRouter(
     prefix="/attendance",
@@ -347,6 +347,7 @@ def mark_missing_days_absent(conn, cur):
 
 # =========================================================
 # GET ALL ATTENDANCE
+# HR ONLY
 # =========================================================
 
 @router.get("/")
@@ -419,7 +420,113 @@ def get_attendance(
 
 
 # =========================================================
+# GET MY ATTENDANCE
+# ANY LOGGED-IN EMPLOYEE
+# =========================================================
+
+@router.get("/me")
+def get_my_attendance(
+    user: dict = Depends(current_user)
+):
+
+    user_id = user.get("sub")
+
+    if not user_id:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid user session"
+        )
+
+    conn = get_db_connection()
+    cur = conn.cursor()
+
+    try:
+        # Find the employee record belonging to
+        # the currently logged-in user.
+        cur.execute("""
+            SELECT employee_id
+            FROM "EmployeeRecords"
+            WHERE "UserID" = %s
+        """, (user_id,))
+
+        employee = cur.fetchone()
+
+        if not employee:
+            raise HTTPException(
+                status_code=404,
+                detail="Employee record not found"
+            )
+
+        employee_id = employee[0]
+
+        # Keep the automatic attendance rules active
+        # so the employee sees current attendance status.
+        mark_missing_days_absent(conn, cur)
+
+        conn.commit()
+
+        # Get only this employee's attendance records.
+        cur.execute("""
+            SELECT
+                a.attendance_id,
+                a.employee_id,
+                e.first_name,
+                e.last_name,
+                a.date,
+                a.time_in,
+                a.time_out,
+                a.status
+            FROM "Attendance" a
+            JOIN "EmployeeRecords" e
+                ON a.employee_id = e.employee_id
+            WHERE a.employee_id = %s
+            ORDER BY a.date DESC, a.attendance_id DESC
+        """, (employee_id,))
+
+        rows = cur.fetchall()
+
+        attendance = []
+
+        for row in rows:
+
+            overtime_hours = calculate_overtime_hours(
+                row[5],
+                row[6]
+            )
+
+            attendance.append({
+                "attendance_id": row[0],
+                "employee_id": row[1],
+                "employee_name": f"{row[2]} {row[3]}",
+                "date": row[4],
+                "time_in": row[5],
+                "time_out": row[6],
+                "status": row[7],
+                "overtime_hours": overtime_hours
+            })
+
+        return attendance
+
+    except HTTPException:
+        conn.rollback()
+        raise
+
+    except Exception as e:
+        conn.rollback()
+
+        raise HTTPException(
+            status_code=500,
+            detail=str(e)
+        )
+
+    finally:
+        cur.close()
+        conn.close()
+
+
+# =========================================================
 # GET ONE ATTENDANCE RECORD
+# HR ONLY
 # =========================================================
 
 @router.get("/{attendance_id}")
@@ -771,6 +878,7 @@ def employee_time_out(attendance_id: int):
 
 # =========================================================
 # CREATE ATTENDANCE
+# HR ADMIN ONLY
 # =========================================================
 
 @router.post("/")
@@ -884,6 +992,7 @@ def create_attendance(
 
 # =========================================================
 # UPDATE ATTENDANCE
+# HR ADMIN ONLY
 # =========================================================
 
 @router.put("/{attendance_id}")
@@ -1014,6 +1123,7 @@ def update_attendance(
 
 # =========================================================
 # DELETE ATTENDANCE
+# HR ADMIN ONLY
 # =========================================================
 
 @router.delete("/{attendance_id}")
