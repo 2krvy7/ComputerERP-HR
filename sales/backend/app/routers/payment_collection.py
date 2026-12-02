@@ -1,5 +1,5 @@
 
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
@@ -56,52 +56,69 @@ def create_payment_collection(
     payment_data: PaymentCollectionCreate,
     db: Session = Depends(get_db),
 ):
-    ar_record = db.scalar(
-        select(AccountsReceivable)
-        .where(AccountsReceivable.AR_ID == payment_data.AR_ID)
-        .with_for_update()
-    )
-
-    if ar_record is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Accounts receivable record not found.",
-        )
-
-    payment_amount = Decimal(str(payment_data.amount_paid))
-    current_balance = Decimal(str(ar_record.balance))
-
-    if payment_amount > current_balance:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Payment amount cannot exceed the remaining balance.",
-        )
-
-    payment = PaymentCollection(
-        AR_ID=payment_data.AR_ID,
-        payment_date=payment_data.payment_date,
-        payment_method=payment_data.payment_method,
-        transaction_number=payment_data.transaction_number,
-        amount_paid=payment_amount,
-    )
-
-    ar_record.amount_paid = (
-        Decimal(str(ar_record.amount_paid)) + payment_amount
-    )
-    ar_record.balance = current_balance - payment_amount
-
-    if ar_record.balance == Decimal("0"):
-        ar_record.status = "Paid"
-    else:
-        ar_record.status = "Partially Paid"
-
     try:
-        db.add(payment)
+        payment_amount = Decimal(str(payment_data.amount_paid))
 
-        # Generate the payment ID before creating its sync record.
+        if not payment_amount.is_finite() or payment_amount <= Decimal("0"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Payment amount must be greater than zero.",
+            )
+
+        ar_record = db.scalar(
+            select(AccountsReceivable)
+            .where(AccountsReceivable.AR_ID == payment_data.AR_ID)
+            .with_for_update()
+        )
+
+        if ar_record is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Accounts receivable record not found.",
+            )
+
+        current_balance = Decimal(str(ar_record.balance))
+
+        if not current_balance.is_finite() or current_balance < Decimal("0"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid accounts receivable balance.",
+            )
+
+        if current_balance == Decimal("0"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="This receivable has already been fully paid.",
+            )
+
+        if payment_amount > current_balance:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Payment amount cannot exceed the remaining balance.",
+            )
+
+        payment = PaymentCollection(
+            AR_ID=payment_data.AR_ID,
+            payment_date=payment_data.payment_date,
+            payment_method=payment_data.payment_method,
+            transaction_number=payment_data.transaction_number,
+            amount_paid=payment_amount,
+        )
+
+        new_amount_paid = (
+            Decimal(str(ar_record.amount_paid)) + payment_amount
+        )
+        new_balance = current_balance - payment_amount
+
+        ar_record.amount_paid = new_amount_paid
+        ar_record.balance = new_balance
+        ar_record.status = (
+            "Paid" if new_balance == Decimal("0") else "Partially Paid"
+        )
+
+        db.add(payment)
         db.flush()
 
-        # Record that this payment is waiting for Finance.
         sync_record = FinancePaymentSync(
             payment_id=payment.payment_id,
             sync_status="Pending",
@@ -110,11 +127,21 @@ def create_payment_collection(
 
         db.add(sync_record)
 
-        # Save the payment, AR update, and sync record together.
         db.commit()
         db.refresh(payment)
 
         return payment
+
+    except HTTPException:
+        db.rollback()
+        raise
+
+    except (InvalidOperation, ValueError):
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid payment amount.",
+        )
 
     except Exception:
         db.rollback()

@@ -1,4 +1,6 @@
 
+import re
+
 from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -7,6 +9,7 @@ from app.database import get_db
 from app.dependencies.auth import require_password_change_completed
 from app.models.stock import Stock
 from app.models.item_master import ItemMaster
+from app.models.warehouse import Warehouse
 
 
 router = APIRouter(
@@ -16,17 +19,28 @@ router = APIRouter(
 )
 
 
+FINISHED_GOODS_WAREHOUSES = {
+    "warehouseafinishedgoods",
+    "warehousebfinishedgoods",
+}
+
+
 @router.get("/on-hand-stocks")
 def get_on_hand_stocks(
     db: Session = Depends(get_db),
 ):
-    statement = (
+    normalized_warehouse_name = func.regexp_replace(
+        func.lower(
+            func.coalesce(Warehouse.Warehouse_Name, "")
+        ),
+        "[^a-z0-9]",
+        "",
+        "g",
+    )
+
+    stock_totals = (
         select(
-            ItemMaster.IM_ID,
-            ItemMaster.SKU,
-            ItemMaster.Item_Name,
-            ItemMaster.Category,
-            ItemMaster.unit_of_measure,
+            Stock.IM_ID.label("IM_ID"),
             func.coalesce(
                 func.sum(Stock.quantity_on_hand), 0
             ).label("quantity_on_hand"),
@@ -37,20 +51,51 @@ def get_on_hand_stocks(
                 func.sum(Stock.reorder_level), 0
             ).label("reorder_level"),
         )
-        .outerjoin(
-            Stock,
-            Stock.IM_ID == ItemMaster.IM_ID,
+        .join(
+            Warehouse,
+            Warehouse.WH_ID == Stock.WH_ID,
         )
-    .where(
-    func.lower(func.trim(func.coalesce(ItemMaster.ItemType, ""))) == "finished",
-    func.lower(func.trim(func.coalesce(ItemMaster.status, ""))) == "active",
-)
-        .group_by(
+        .where(
+            normalized_warehouse_name.in_(
+                list(FINISHED_GOODS_WAREHOUSES)
+            )
+        )
+        .group_by(Stock.IM_ID)
+        .subquery()
+    )
+
+    statement = (
+        select(
             ItemMaster.IM_ID,
             ItemMaster.SKU,
             ItemMaster.Item_Name,
             ItemMaster.Category,
             ItemMaster.unit_of_measure,
+            func.coalesce(
+                stock_totals.c.quantity_on_hand, 0
+            ).label("quantity_on_hand"),
+            func.coalesce(
+                stock_totals.c.quantity_reserved, 0
+            ).label("quantity_reserved"),
+            func.coalesce(
+                stock_totals.c.reorder_level, 0
+            ).label("reorder_level"),
+        )
+        .outerjoin(
+            stock_totals,
+            stock_totals.c.IM_ID == ItemMaster.IM_ID,
+        )
+        .where(
+            func.lower(
+                func.trim(
+                    func.coalesce(ItemMaster.ItemType, "")
+                )
+            ) == "finished",
+            func.lower(
+                func.trim(
+                    func.coalesce(ItemMaster.status, "")
+                )
+            ) == "active",
         )
         .order_by(ItemMaster.Item_Name.asc())
     )
