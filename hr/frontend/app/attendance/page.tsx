@@ -463,6 +463,13 @@ export default function AttendancePage() {
         "Absent"
     ).length;
 
+  const onLeaveCount =
+    todayAttendance.filter(
+      (record) =>
+        record.status ===
+        "On Leave"
+    ).length;
+
   // =========================
   // STATUS CLASS
   // =========================
@@ -483,6 +490,7 @@ export default function AttendancePage() {
         return "status-absent";
 
       case "leave":
+      case "on leave":
         return "status-leave";
 
       default:
@@ -850,6 +858,24 @@ export default function AttendancePage() {
 
           </div>
 
+          <div className="stat-card">
+
+            <div className="stat-icon blue">
+              🏖️
+            </div>
+
+            <div>
+              <span>
+                On Leave
+              </span>
+
+              <strong>
+                {onLeaveCount}
+              </strong>
+            </div>
+
+          </div>
+
         </div>
 
         {/* RECORDS */}
@@ -918,8 +944,8 @@ export default function AttendancePage() {
                 Absent
               </option>
 
-              <option value="Leave">
-                Leave
+              <option value="On Leave">
+                On Leave
               </option>
 
             </select>
@@ -1349,8 +1375,8 @@ export default function AttendancePage() {
                         Absent
                       </option>
 
-                      <option value="Leave">
-                        Leave
+                      <option value="On Leave">
+                        On Leave
                       </option>
 
                     </select>
@@ -1622,7 +1648,9 @@ export default function AttendancePage() {
                           " absent-day";
                       } else if (
                         status ===
-                        "leave"
+                        "leave" ||
+                        status ===
+                        "on leave"
                       ) {
                         dayClass +=
                           " leave-day";
@@ -1662,8 +1690,10 @@ export default function AttendancePage() {
                                     "absent"
                                   ? "Absent"
                                   : status ===
-                                    "leave"
-                                  ? "Leave"
+                                      "leave" ||
+                                    status ===
+                                      "on leave"
+                                  ? "On Leave"
                                   : "No Record"}
 
                               </span>
@@ -1697,7 +1727,7 @@ export default function AttendancePage() {
 
                   <div>
                     <span className="legend-dot leave-dot" />
-                    Leave
+                    On Leave
                   </div>
 
                   <div>
