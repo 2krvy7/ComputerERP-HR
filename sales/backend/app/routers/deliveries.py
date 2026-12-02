@@ -745,10 +745,10 @@ def inventory_release_delivery(
             )
 
         release_delivery(
-            db=db,
-            delivery=delivery,
-            logged_by="INVENTORY_API",
-        )
+    db=db,
+    delivery=delivery,
+    logged_by="IN001",
+)
 
         db.commit()
         db.refresh(delivery)
