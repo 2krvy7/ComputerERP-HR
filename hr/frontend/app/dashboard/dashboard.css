@@ -129,6 +129,7 @@ body {
 
 .dashboard-grid .employee-card:last-child {
   position: relative;
+  overflow: visible;
 }
 
 /* =========================
@@ -415,17 +416,29 @@ tbody tr:hover {
 ========================= */
 
 .pay-period-calendar {
+  position: absolute !important;
+
+  /*
+    IMPORTANT:
+    The calendar is taken completely out of
+    the normal document flow.
+  */
+  top: 42px;
+  right: 0;
+
   width: 280px;
+  height: auto;
+
+  margin: 0;
+  padding: 12px;
+
   background: white;
   border: 1px solid #dbeaec;
   border-radius: 12px;
-  padding: 12px;
-  margin: 0;
+
   box-shadow: 0 4px 15px rgba(39, 82, 91, 0.08);
-  position: absolute;
-  top: 80px;
-  right: 20px;
-  z-index: 20;
+
+  z-index: 9999;
 }
 
 /* =========================
