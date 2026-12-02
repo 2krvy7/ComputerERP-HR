@@ -78,14 +78,29 @@ export default function Dashboard() {
   const [currentDate, setCurrentDate] = useState("");
   const [today, setToday] = useState("");
 
-  // Payroll Summary date range
+  // =========================
+  // PAYROLL SUMMARY
+  // =========================
+
+  const [payrollSummaryMode, setPayrollSummaryMode] =
+    useState<"monthly" | "yearly">("monthly");
+
+  const [showPayrollCalendar, setShowPayrollCalendar] =
+    useState(false);
+
   const [payrollStartDate, setPayrollStartDate] = useState("");
   const [payrollEndDate, setPayrollEndDate] = useState("");
 
-  // Applied payroll date range
   const [appliedPayrollStartDate, setAppliedPayrollStartDate] =
     useState("");
+
   const [appliedPayrollEndDate, setAppliedPayrollEndDate] =
+    useState("");
+
+  const [selectingEndDate, setSelectingEndDate] =
+    useState(false);
+
+  const [calendarMonth, setCalendarMonth] =
     useState("");
 
   useEffect(() => {
@@ -133,10 +148,6 @@ export default function Dashboard() {
       if (showLoading) {
         setLoading(true);
       }
-
-      // =========================
-      // FETCH ALL API DATA
-      // =========================
 
       const results = await Promise.allSettled([
         fetch(`${API}/employees/`, {
@@ -313,8 +324,7 @@ export default function Dashboard() {
 
           setPayroll(payrollData);
 
-          // Set the initial date range based on
-          // the latest payroll period.
+          // Set initial range from latest payroll period
           if (payrollData.length > 0) {
             const sortedPayroll = [...payrollData].sort(
               (a, b) => {
@@ -332,7 +342,10 @@ export default function Dashboard() {
                   return endB - endA;
                 }
 
-                return b.payroll_id - a.payroll_id;
+                return (
+                  b.payroll_id -
+                  a.payroll_id
+                );
               }
             );
 
@@ -351,13 +364,37 @@ export default function Dashboard() {
                 );
 
               if (start && end) {
-                const startDate = formatDateForInput(
-                  new Date(start)
-                );
+                const latestStartDate =
+                  new Date(start);
 
-                const endDate = formatDateForInput(
-                  new Date(end)
-                );
+                const latestEndDate =
+                  new Date(end);
+
+                // Default Monthly view to
+                // the whole month.
+                const monthStart =
+                  new Date(
+                    latestStartDate.getFullYear(),
+                    latestStartDate.getMonth(),
+                    1
+                  );
+
+                const monthEnd =
+                  new Date(
+                    latestStartDate.getFullYear(),
+                    latestStartDate.getMonth() + 1,
+                    0
+                  );
+
+                const startDate =
+                  formatDateForInput(
+                    monthStart
+                  );
+
+                const endDate =
+                  formatDateForInput(
+                    monthEnd
+                  );
 
                 setPayrollStartDate(
                   (current) =>
@@ -378,6 +415,16 @@ export default function Dashboard() {
                   (current) =>
                     current || endDate
                 );
+
+                setCalendarMonth(
+                  `${latestStartDate.getFullYear()}-${String(
+                    latestStartDate.getMonth() + 1
+                  ).padStart(2, "0")}`
+                );
+
+                // Keep the variable referenced
+                // so TypeScript does not complain.
+                void latestEndDate;
               }
             }
           }
@@ -393,7 +440,6 @@ export default function Dashboard() {
           results[6].reason
         );
       }
-
     } catch (error) {
       console.error(
         "Error loading dashboard:",
@@ -508,6 +554,385 @@ export default function Dashboard() {
   };
 
   // =========================
+  // CALENDAR HELPERS
+  // =========================
+
+  const getCalendarDate = () => {
+    if (!calendarMonth) {
+      return new Date();
+    }
+
+    const [year, month] =
+      calendarMonth.split("-").map(Number);
+
+    return new Date(
+      year,
+      month - 1,
+      1
+    );
+  };
+
+  const getCalendarDays = () => {
+    const date = getCalendarDate();
+
+    const year = date.getFullYear();
+    const month = date.getMonth();
+
+    const firstDay =
+      new Date(
+        year,
+        month,
+        1
+      ).getDay();
+
+    const daysInMonth =
+      new Date(
+        year,
+        month + 1,
+        0
+      ).getDate();
+
+    const days: (string | null)[] = [];
+
+    for (
+      let i = 0;
+      i < firstDay;
+      i++
+    ) {
+      days.push(null);
+    }
+
+    for (
+      let day = 1;
+      day <= daysInMonth;
+      day++
+    ) {
+      days.push(
+        formatDateForInput(
+          new Date(
+            year,
+            month,
+            day
+          )
+        )
+      );
+    }
+
+    return days;
+  };
+
+  const changeCalendarMonth = (
+    amount: number
+  ) => {
+    const date =
+      getCalendarDate();
+
+    date.setMonth(
+      date.getMonth() + amount
+    );
+
+    setCalendarMonth(
+      `${date.getFullYear()}-${String(
+        date.getMonth() + 1
+      ).padStart(2, "0")}`
+    );
+  };
+
+  const openPayrollCalendar = () => {
+    if (payrollStartDate) {
+      setCalendarMonth(
+        payrollStartDate.substring(
+          0,
+          7
+        )
+      );
+    } else {
+      const now = new Date();
+
+      setCalendarMonth(
+        `${now.getFullYear()}-${String(
+          now.getMonth() + 1
+        ).padStart(2, "0")}`
+      );
+    }
+
+    setSelectingEndDate(false);
+    setShowPayrollCalendar(true);
+  };
+
+  const handlePayrollDateClick = (
+    date: string
+  ) => {
+    if (!selectingEndDate) {
+      setPayrollStartDate(date);
+      setPayrollEndDate("");
+      setSelectingEndDate(true);
+      return;
+    }
+
+    if (date < payrollStartDate) {
+      setPayrollStartDate(date);
+      setPayrollEndDate("");
+      return;
+    }
+
+    // =========================
+    // MONTHLY
+    // =========================
+
+    if (
+      payrollSummaryMode === "monthly"
+    ) {
+      const start =
+        new Date(
+          `${payrollStartDate}T00:00:00`
+        );
+
+      const selected =
+        new Date(
+          `${date}T00:00:00`
+        );
+
+      if (
+        start.getFullYear() !==
+          selected.getFullYear() ||
+        start.getMonth() !==
+          selected.getMonth()
+      ) {
+        alert(
+          "For Monthly view, please select dates within the same month."
+        );
+        return;
+      }
+    }
+
+    // =========================
+    // YEARLY
+    // =========================
+
+    if (
+      payrollSummaryMode === "yearly"
+    ) {
+      const start =
+        new Date(
+          `${payrollStartDate}T00:00:00`
+        );
+
+      const selected =
+        new Date(
+          `${date}T00:00:00`
+        );
+
+      if (
+        start.getFullYear() !==
+        selected.getFullYear()
+      ) {
+        alert(
+          "For Yearly view, please select dates within the same year."
+        );
+        return;
+      }
+    }
+
+    setPayrollEndDate(date);
+    setSelectingEndDate(false);
+  };
+
+  const applyPayrollCalendar = () => {
+    if (
+      !payrollStartDate ||
+      !payrollEndDate
+    ) {
+      alert(
+        "Please select a start date and end date."
+      );
+      return;
+    }
+
+    if (
+      payrollStartDate >
+      payrollEndDate
+    ) {
+      alert(
+        "The end date cannot be before the start date."
+      );
+      return;
+    }
+
+    const start =
+      new Date(
+        `${payrollStartDate}T00:00:00`
+      );
+
+    const end =
+      new Date(
+        `${payrollEndDate}T00:00:00`
+      );
+
+    // =========================
+    // MONTHLY
+    // =========================
+
+    if (
+      payrollSummaryMode === "monthly"
+    ) {
+      if (
+        start.getFullYear() !==
+          end.getFullYear() ||
+        start.getMonth() !==
+          end.getMonth()
+      ) {
+        alert(
+          "Monthly payroll summary must use dates within the same month."
+        );
+        return;
+      }
+
+      // Automatically expand to the
+      // complete selected month.
+      const monthStart =
+        new Date(
+          start.getFullYear(),
+          start.getMonth(),
+          1
+        );
+
+      const monthEnd =
+        new Date(
+          start.getFullYear(),
+          start.getMonth() + 1,
+          0
+        );
+
+      const finalStart =
+        formatDateForInput(
+          monthStart
+        );
+
+      const finalEnd =
+        formatDateForInput(
+          monthEnd
+        );
+
+      setPayrollStartDate(
+        finalStart
+      );
+
+      setPayrollEndDate(
+        finalEnd
+      );
+
+      setAppliedPayrollStartDate(
+        finalStart
+      );
+
+      setAppliedPayrollEndDate(
+        finalEnd
+      );
+    }
+
+    // =========================
+    // YEARLY
+    // =========================
+
+    else {
+      if (
+        start.getFullYear() !==
+        end.getFullYear()
+      ) {
+        alert(
+          "Yearly payroll summary must use dates within the same year."
+        );
+        return;
+      }
+
+      // Automatically expand to the
+      // complete selected year.
+      const yearStart =
+        new Date(
+          start.getFullYear(),
+          0,
+          1
+        );
+
+      const yearEnd =
+        new Date(
+          start.getFullYear(),
+          11,
+          31
+        );
+
+      const finalStart =
+        formatDateForInput(
+          yearStart
+        );
+
+      const finalEnd =
+        formatDateForInput(
+          yearEnd
+        );
+
+      setPayrollStartDate(
+        finalStart
+      );
+
+      setPayrollEndDate(
+        finalEnd
+      );
+
+      setAppliedPayrollStartDate(
+        finalStart
+      );
+
+      setAppliedPayrollEndDate(
+        finalEnd
+      );
+    }
+
+    setShowPayrollCalendar(false);
+    setSelectingEndDate(false);
+  };
+
+  const cancelPayrollCalendar = () => {
+    setShowPayrollCalendar(false);
+    setSelectingEndDate(false);
+  };
+
+  const getCalendarTitle = () => {
+    const date =
+      getCalendarDate();
+
+    return date.toLocaleDateString(
+      "en-US",
+      {
+        month: "long",
+        year: "numeric",
+      }
+    );
+  };
+
+  const getPayrollCalendarSelectionText = () => {
+    if (
+      payrollStartDate &&
+      payrollEndDate
+    ) {
+      return `${formatDateForDisplay(
+        payrollStartDate
+      )} - ${formatDateForDisplay(
+        payrollEndDate
+      )}`;
+    }
+
+    if (payrollStartDate) {
+      return `${formatDateForDisplay(
+        payrollStartDate
+      )} - Select end date`;
+    }
+
+    return "Select a start date and end date";
+  };
+
+  // =========================
   // APPLY PAYROLL DATE RANGE
   // =========================
 
@@ -542,12 +967,16 @@ export default function Dashboard() {
   const getPositionName = (
     positionId?: number
   ) => {
-    if (!positionId) return "No Position";
+    if (!positionId) {
+      return "No Position";
+    }
 
-    const position = positions.find(
-      (item) =>
-        item.position_id === positionId
-    );
+    const position =
+      positions.find(
+        (item) =>
+          item.position_id ===
+          positionId
+      );
 
     return (
       position?.position_name ||
@@ -589,15 +1018,19 @@ export default function Dashboard() {
   // =========================
 
   const todayAttendance =
-    attendance.filter((item) => {
-      const attendanceDate =
-        String(item.date).substring(
-          0,
-          10
-        );
+    attendance.filter(
+      (item) => {
+        const attendanceDate =
+          String(item.date).substring(
+            0,
+            10
+          );
 
-      return attendanceDate === today;
-    });
+        return (
+          attendanceDate === today
+        );
+      }
+    );
 
   const presentToday =
     todayAttendance.filter(
@@ -641,16 +1074,6 @@ export default function Dashboard() {
   // =========================
   // RECENT EMPLOYEES
   // =========================
-
-  /*
-   * Archived employees are hidden.
-   *
-   * Employees are sorted by hire_date so the
-   * newest recruited employee appears first.
-   *
-   * If two employees have the same hire date,
-   * employee_id is used as the fallback.
-   */
 
   const recentEmployees =
     [...employees]
@@ -774,12 +1197,21 @@ export default function Dashboard() {
   const payrollSummaryLabel =
     appliedPayrollStartDate &&
     appliedPayrollEndDate
-      ? `Payroll from ${formatDateForDisplay(
-          appliedPayrollStartDate
-        )} to ${formatDateForDisplay(
-          appliedPayrollEndDate
-        )}`
-      : "Select a payroll date range";
+      ? payrollSummaryMode ===
+        "monthly"
+        ? `Payroll for ${new Date(
+            `${appliedPayrollStartDate}T00:00:00`
+          ).toLocaleDateString(
+            "en-US",
+            {
+              month: "long",
+              year: "numeric",
+            }
+          )}`
+        : `Payroll for ${new Date(
+            `${appliedPayrollStartDate}T00:00:00`
+          ).getFullYear()}`
+      : "Select a payroll period";
 
   // =========================
   // RECENT LEAVE REQUESTS
@@ -994,8 +1426,6 @@ export default function Dashboard() {
 
             </div>
 
-            {/* SCROLLABLE RECENT EMPLOYEES */}
-
             <div
               className="table-wrapper"
               style={{
@@ -1119,7 +1549,9 @@ export default function Dashboard() {
 
           </div>
 
-          {/* PAYROLL SUMMARY */}
+          {/* =========================
+              PAYROLL SUMMARY
+          ========================= */}
 
           <div className="employee-card">
 
@@ -1131,73 +1563,346 @@ export default function Dashboard() {
                 </h2>
 
                 <p>
-                  Select a date range to view payroll
+                  Select monthly or yearly payroll
                 </p>
               </div>
 
-              {/* DATE RANGE SELECTOR */}
+              {/* =========================
+                  PAYROLL CONTROLS
+              ========================= */}
 
-              <div className="payroll-date-range">
+              <div className="payroll-summary-controls">
 
-                <div className="date-range-field">
+                <div className="payroll-mode-buttons">
 
-                  <label>
-                    From
-                  </label>
-
-                  <input
-                    type="date"
-                    value={
-                      payrollStartDate
+                  <button
+                    type="button"
+                    className={
+                      payrollSummaryMode ===
+                      "monthly"
+                        ? "payroll-mode-button active"
+                        : "payroll-mode-button"
                     }
-                    onChange={(event) =>
-                      setPayrollStartDate(
-                        event.target.value
-                      )
+                    onClick={() => {
+                      setPayrollSummaryMode(
+                        "monthly"
+                      );
+
+                      if (
+                        appliedPayrollStartDate
+                      ) {
+                        const date =
+                          new Date(
+                            `${appliedPayrollStartDate}T00:00:00`
+                          );
+
+                        const start =
+                          formatDateForInput(
+                            new Date(
+                              date.getFullYear(),
+                              date.getMonth(),
+                              1
+                            )
+                          );
+
+                        const end =
+                          formatDateForInput(
+                            new Date(
+                              date.getFullYear(),
+                              date.getMonth() + 1,
+                              0
+                            )
+                          );
+
+                        setPayrollStartDate(
+                          start
+                        );
+
+                        setPayrollEndDate(
+                          end
+                        );
+
+                        setAppliedPayrollStartDate(
+                          start
+                        );
+
+                        setAppliedPayrollEndDate(
+                          end
+                        );
+                      }
+                    }}
+                  >
+                    Monthly
+                  </button>
+
+                  <button
+                    type="button"
+                    className={
+                      payrollSummaryMode ===
+                      "yearly"
+                        ? "payroll-mode-button active"
+                        : "payroll-mode-button"
                     }
-                  />
+                    onClick={() => {
+                      setPayrollSummaryMode(
+                        "yearly"
+                      );
 
-                </div>
+                      if (
+                        appliedPayrollStartDate
+                      ) {
+                        const date =
+                          new Date(
+                            `${appliedPayrollStartDate}T00:00:00`
+                          );
 
-                <div className="date-range-field">
+                        const start =
+                          formatDateForInput(
+                            new Date(
+                              date.getFullYear(),
+                              0,
+                              1
+                            )
+                          );
 
-                  <label>
-                    To
-                  </label>
+                        const end =
+                          formatDateForInput(
+                            new Date(
+                              date.getFullYear(),
+                              11,
+                              31
+                            )
+                          );
 
-                  <input
-                    type="date"
-                    value={
-                      payrollEndDate
-                    }
-                    onChange={(event) =>
-                      setPayrollEndDate(
-                        event.target.value
-                      )
-                    }
-                  />
+                        setPayrollStartDate(
+                          start
+                        );
+
+                        setPayrollEndDate(
+                          end
+                        );
+
+                        setAppliedPayrollStartDate(
+                          start
+                        );
+
+                        setAppliedPayrollEndDate(
+                          end
+                        );
+                      }
+                    }}
+                  >
+                    Yearly
+                  </button>
 
                 </div>
 
                 <button
                   type="button"
-                  className="apply-date-button"
+                  className="pay-period-display dashboard-pay-period-display"
                   onClick={
-                    applyPayrollDateRange
-                  }
-                  disabled={
-                    !payrollStartDate ||
-                    !payrollEndDate ||
-                    payrollStartDate >
-                      payrollEndDate
+                    openPayrollCalendar
                   }
                 >
-                  Apply
+                  📅{" "}
+                  {payrollStartDate &&
+                  payrollEndDate
+                    ? payrollSummaryMode ===
+                      "monthly"
+                      ? new Date(
+                          `${payrollStartDate}T00:00:00`
+                        ).toLocaleDateString(
+                          "en-US",
+                          {
+                            month: "long",
+                            year: "numeric",
+                          }
+                        )
+                      : `${new Date(
+                          `${payrollStartDate}T00:00:00`
+                        ).getFullYear()}`
+                    : "Select period"}
                 </button>
 
               </div>
 
             </div>
+
+            {/* =========================
+                PAYROLL CALENDAR
+            ========================= */}
+
+            {showPayrollCalendar && (
+
+              <div className="pay-period-calendar">
+
+                <div className="calendar-header">
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      changeCalendarMonth(-1)
+                    }
+                  >
+                    ‹
+                  </button>
+
+                  <strong>
+                    {getCalendarTitle()}
+                  </strong>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      changeCalendarMonth(1)
+                    }
+                  >
+                    ›
+                  </button>
+
+                </div>
+
+                <div className="calendar-selection-info">
+
+                  <span>
+                    {payrollSummaryMode ===
+                    "monthly"
+                      ? "Monthly payroll"
+                      : "Yearly payroll"}
+                  </span>
+
+                  <small>
+                    {getPayrollCalendarSelectionText()}
+                  </small>
+
+                </div>
+
+                <div className="calendar-weekdays">
+
+                  {[
+                    "Sun",
+                    "Mon",
+                    "Tue",
+                    "Wed",
+                    "Thu",
+                    "Fri",
+                    "Sat",
+                  ].map(
+                    (day) => (
+                      <span
+                        key={day}
+                      >
+                        {day}
+                      </span>
+                    )
+                  )}
+
+                </div>
+
+                <div className="calendar-days">
+
+                  {getCalendarDays().map(
+                    (date, index) => {
+
+                      if (!date) {
+                        return (
+                          <div
+                            key={`empty-${index}`}
+                            className="calendar-empty"
+                          />
+                        );
+                      }
+
+                      const isStart =
+                        date ===
+                        payrollStartDate;
+
+                      const isEnd =
+                        date ===
+                        payrollEndDate;
+
+                      const inRange =
+                        payrollStartDate &&
+                        payrollEndDate &&
+                        date >=
+                          payrollStartDate &&
+                        date <=
+                          payrollEndDate;
+
+                      return (
+                        <button
+                          type="button"
+                          key={date}
+                          className={`calendar-day ${
+                            inRange
+                              ? "in-range"
+                              : ""
+                          } ${
+                            isStart
+                              ? "range-start"
+                              : ""
+                          } ${
+                            isEnd
+                              ? "range-end"
+                              : ""
+                          }`}
+                          onClick={() =>
+                            handlePayrollDateClick(
+                              date
+                            )
+                          }
+                        >
+                          {Number(
+                            date.substring(
+                              8,
+                              10
+                            )
+                          )}
+                        </button>
+                      );
+                    }
+                  )}
+
+                </div>
+
+                <div className="calendar-actions">
+
+                  <button
+                    type="button"
+                    className="calendar-cancel"
+                    onClick={
+                      cancelPayrollCalendar
+                    }
+                  >
+                    Cancel
+                  </button>
+
+                  <button
+                    type="button"
+                    className="calendar-apply"
+                    onClick={
+                      applyPayrollCalendar
+                    }
+                    disabled={
+                      !payrollStartDate ||
+                      !payrollEndDate
+                    }
+                  >
+                    Apply
+                  </button>
+
+                </div>
+
+                <div className="calendar-note">
+                  {payrollSummaryMode ===
+                  "monthly"
+                    ? "Select dates within one month. The summary will automatically cover the entire selected month."
+                    : "Select dates within one year. The summary will automatically cover the entire selected year."}
+                </div>
+
+              </div>
+
+            )}
 
             <div className="payroll-total">
 
