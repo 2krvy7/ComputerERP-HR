@@ -52,6 +52,13 @@ RELEASED_INVENTORY = "released-inventory"
 RECEIVED_SALES = "received-sales"
 RECEIVED_CUSTOMER = "received-customer"
 
+ALLOWED_DELIVERY_TRANSITIONS = {
+    PENDING_SALES: {RELEASED_INVENTORY},
+    RELEASED_INVENTORY: {RECEIVED_SALES},
+    RECEIVED_SALES: {RECEIVED_CUSTOMER},
+    RECEIVED_CUSTOMER: set(),
+}
+
 
 def normalize_status(value: str) -> str:
     if not isinstance(value, str):
@@ -267,6 +274,7 @@ def deduct_delivery_stock(
     all_allocations = []
     stock_ids = set()
     deducted_by_item_and_warehouse = defaultdict(int)
+    quantity_by_stock_id = defaultdict(int)
 
     for detail in order.details:
         item = items_by_id.get(detail.IM_ID)
@@ -312,9 +320,15 @@ def deduct_delivery_stock(
             )
 
         for allocation in allocations:
-            quantity = int(allocation.get("quantity", 0))
-            stock_id = int(allocation.get("stock_id", 0))
-            warehouse_id = int(allocation.get("warehouse_id", 0))
+            try:
+                quantity = int(allocation.get("quantity", 0))
+                stock_id = int(allocation.get("stock_id", 0))
+                warehouse_id = int(allocation.get("warehouse_id", 0))
+            except (TypeError, ValueError):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Invalid stock reservation for {item.Item_Name}.",
+                )
 
             if quantity <= 0 or stock_id <= 0 or warehouse_id <= 0:
                 raise HTTPException(
@@ -326,6 +340,7 @@ def deduct_delivery_stock(
                 )
 
             stock_ids.add(stock_id)
+            quantity_by_stock_id[stock_id] += quantity
 
             all_allocations.append({
                 "item_id": detail.IM_ID,
@@ -392,9 +407,10 @@ def deduct_delivery_stock(
                 detail="A reserved quantity is not in a Finished Goods warehouse.",
             )
 
-        quantity = allocation["quantity"]
+    for stock_id, total_quantity in quantity_by_stock_id.items():
+        stock = stocks_by_id[stock_id]
 
-        if int(stock.quantity_reserved or 0) < quantity:
+        if int(stock.quantity_reserved or 0) < total_quantity:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=(
@@ -403,7 +419,7 @@ def deduct_delivery_stock(
                 ),
             )
 
-        if int(stock.quantity_on_hand or 0) < quantity:
+        if int(stock.quantity_on_hand or 0) < total_quantity:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=(
@@ -412,21 +428,21 @@ def deduct_delivery_stock(
                 ),
             )
 
-    for allocation in all_allocations:
-        stock = stocks_by_id[allocation["stock_id"]]
-        quantity = allocation["quantity"]
+    for stock_id, total_quantity in quantity_by_stock_id.items():
+        stock = stocks_by_id[stock_id]
 
         stock.quantity_on_hand = (
-            int(stock.quantity_on_hand or 0) - quantity
+            int(stock.quantity_on_hand or 0) - total_quantity
         )
 
         stock.quantity_reserved = (
-            int(stock.quantity_reserved or 0) - quantity
+            int(stock.quantity_reserved or 0) - total_quantity
         )
 
+    for allocation in all_allocations:
         deducted_by_item_and_warehouse[
             (allocation["item_id"], allocation["warehouse_id"])
-        ] += quantity
+        ] += allocation["quantity"]
 
     for detail in order.details:
         detail.stock_allocations = [
@@ -745,10 +761,10 @@ def inventory_release_delivery(
             )
 
         release_delivery(
-    db=db,
-    delivery=delivery,
-    logged_by="IN001",
-)
+            db=db,
+            delivery=delivery,
+            logged_by="IN001",
+        )
 
         db.commit()
         db.refresh(delivery)
@@ -802,7 +818,7 @@ def update_delivery_status(
             )
 
         current_status = normalize_status(delivery.status)
-        target_status = status_data.status
+        target_status = normalize_status(status_data.status)
 
         authorize_status_update(
             current_user,
@@ -812,17 +828,12 @@ def update_delivery_status(
         if current_status == target_status:
             return build_delivery_response(db, delivery)
 
-        allowed_transitions = {
-            PENDING_SALES: [RELEASED_INVENTORY],
-            RELEASED_INVENTORY: [RECEIVED_SALES],
-            RECEIVED_SALES: [RECEIVED_CUSTOMER],
-            RECEIVED_CUSTOMER: [],
-        }
-
-        if target_status not in allowed_transitions.get(
+        allowed_transitions = ALLOWED_DELIVERY_TRANSITIONS.get(
             current_status,
-            [],
-        ):
+            set(),
+        )
+
+        if target_status not in allowed_transitions:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=(
