@@ -127,19 +127,22 @@ def get_my_employee(
     try:
         cur.execute("""
             SELECT
-                employee_id,
-                "UserID",
-                position_id,
-                first_name,
-                last_name,
-                birth_date,
-                contact_no,
-                email,
-                address,
-                hire_date,
-                employment_status
-            FROM "EmployeeRecords"
-            WHERE "UserID" = %s
+                e.employee_id,
+                e."UserID",
+                e.position_id,
+                e.first_name,
+                e.last_name,
+                e.birth_date,
+                e.contact_no,
+                e.email,
+                e.address,
+                e.hire_date,
+                e.employment_status,
+                p.position_name
+            FROM "EmployeeRecords" e
+            LEFT JOIN "Position" p
+                ON e.position_id = p.position_id
+            WHERE e."UserID" = %s
         """, (user_id,))
 
         row = cur.fetchone()
@@ -161,7 +164,8 @@ def get_my_employee(
             "email": row[7],
             "address": row[8],
             "hire_date": row[9],
-            "employment_status": row[10]
+            "employment_status": row[10],
+            "position_name": row[11]
         }
 
     except HTTPException:
