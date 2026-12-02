@@ -11,6 +11,44 @@ router = APIRouter(
 )
 
 
+# =========================================================
+# ATTENDANCE SCHEDULE
+# =========================================================
+
+OFFICIAL_START_TIME = time(8, 0)
+GRACE_PERIOD_MINUTES = 15
+
+# 8:00 AM + 15 minutes = 8:15 AM
+# Anything after 8:15 AM is Late.
+
+
+def determine_attendance_status(time_in: time | None) -> str:
+    """
+    Determines attendance status based on Time In.
+
+    Rules:
+    - No Time In -> Absent
+    - 8:00 AM to 8:15 AM -> Present
+    - After 8:15 AM -> Late
+    """
+
+    if time_in is None:
+        return "Absent"
+
+    # Remove microseconds so comparison is consistent.
+    time_in = time_in.replace(microsecond=0)
+
+    grace_end_time = (
+        datetime.combine(date.today(), OFFICIAL_START_TIME)
+        + timedelta(minutes=GRACE_PERIOD_MINUTES)
+    ).time()
+
+    if time_in <= grace_end_time:
+        return "Present"
+
+    return "Late"
+
+
 class AttendanceCreate(BaseModel):
     employee_id: int
     date: date
@@ -414,6 +452,14 @@ def employee_time_in(request: TimeInRequest):
             )
 
         # -------------------------------------------------
+        # DETERMINE ATTENDANCE STATUS
+        # -------------------------------------------------
+
+        attendance_status = determine_attendance_status(
+            current_time
+        )
+
+        # -------------------------------------------------
         # CHECK EXISTING ATTENDANCE
         # -------------------------------------------------
 
@@ -458,10 +504,11 @@ def employee_time_in(request: TimeInRequest):
                 UPDATE "Attendance"
                 SET
                     time_in = %s,
-                    status = 'Present'
+                    status = %s
                 WHERE attendance_id = %s
             """, (
                 current_time,
+                attendance_status,
                 existing_record[0]
             ))
 
@@ -485,7 +532,7 @@ def employee_time_in(request: TimeInRequest):
                 today,
                 current_time,
                 None,
-                "Present"
+                attendance_status
             ))
 
             attendance_id = cur.fetchone()[0]
@@ -497,7 +544,7 @@ def employee_time_in(request: TimeInRequest):
             "attendance_id": attendance_id,
             "date": today,
             "time_in": current_time,
-            "status": "Present"
+            "status": attendance_status
         }
 
     except HTTPException:
@@ -664,6 +711,16 @@ def create_attendance(
                 detail="Attendance record already exists for this employee on this date."
             )
 
+        # Determine status automatically if Time In exists.
+        # Leave/On Leave/Absent can still be manually selected
+        # when there is no Time In.
+        if attendance.time_in is not None:
+            attendance_status = determine_attendance_status(
+                attendance.time_in
+            )
+        else:
+            attendance_status = attendance.status
+
         # Create attendance record
         cur.execute("""
             INSERT INTO "Attendance" (
@@ -680,7 +737,7 @@ def create_attendance(
             attendance.date,
             attendance.time_in,
             attendance.time_out,
-            attendance.status
+            attendance_status
         ))
 
         attendance_id = cur.fetchone()[0]
@@ -689,7 +746,8 @@ def create_attendance(
 
         return {
             "message": "Attendance created successfully",
-            "attendance_id": attendance_id
+            "attendance_id": attendance_id,
+            "status": attendance_status
         }
 
     except HTTPException:
@@ -778,6 +836,16 @@ def update_attendance(
                 detail="Another attendance record already exists for this employee on this date."
             )
 
+        # Determine status automatically when Time In exists.
+        # If there is no Time In, preserve the status supplied
+        # by the Admin for cases such as Absent or On Leave.
+        if attendance.time_in is not None:
+            attendance_status = determine_attendance_status(
+                attendance.time_in
+            )
+        else:
+            attendance_status = attendance.status
+
         # Update attendance
         cur.execute("""
             UPDATE "Attendance"
@@ -793,7 +861,7 @@ def update_attendance(
             attendance.date,
             attendance.time_in,
             attendance.time_out,
-            attendance.status,
+            attendance_status,
             attendance_id
         ))
 
@@ -801,7 +869,8 @@ def update_attendance(
 
         return {
             "message": "Attendance updated successfully",
-            "attendance_id": attendance_id
+            "attendance_id": attendance_id,
+            "status": attendance_status
         }
 
     except HTTPException:
