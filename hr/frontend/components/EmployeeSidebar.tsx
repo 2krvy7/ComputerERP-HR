@@ -28,7 +28,7 @@ const COLORS = {
 // Add the Vercel URLs later.
 const DEPARTMENT_DASHBOARDS: Record<string, string | null> = {
   HR: null,
-  Inventory: null,
+  Inventory: "https://computer-erp-inventory-frontend.vercel.app/",
   Finance: null,
   Management: null,
   Procurement: null,
