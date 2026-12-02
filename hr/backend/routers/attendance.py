@@ -18,6 +18,12 @@ router = APIRouter(
 OFFICIAL_START_TIME = time(8, 0)
 GRACE_PERIOD_MINUTES = 15
 
+# Regular working hours
+REGULAR_WORK_HOURS = 8.0
+
+# Unpaid meal break
+MEAL_BREAK_HOURS = 1.0
+
 # 8:00 AM + 15 minutes = 8:15 AM
 # Anything after 8:15 AM is Late.
 
@@ -47,6 +53,87 @@ def determine_attendance_status(time_in: time | None) -> str:
         return "Present"
 
     return "Late"
+
+
+# =========================================================
+# OVERTIME CALCULATION
+# =========================================================
+
+def calculate_overtime_hours(
+    time_in: time | None,
+    time_out: time | None
+) -> float:
+    """
+    Calculates overtime based on actual hours worked.
+
+    Rules:
+    - Regular work = 8 actual working hours
+    - 1-hour unpaid meal break is deducted
+    - Only hours beyond 8 actual working hours count as OT
+    - Late arrival does NOT automatically create OT
+
+    Examples:
+
+    8:00 AM - 5:00 PM
+    = 9 hours elapsed
+    - 1 hour meal break
+    = 8 hours worked
+    = 0 OT
+
+    8:00 AM - 6:00 PM
+    = 10 hours elapsed
+    - 1 hour meal break
+    = 9 hours worked
+    = 1 OT
+
+    10:00 AM - 6:00 PM
+    = 8 hours elapsed
+    - 1 hour meal break
+    = 7 hours worked
+    = 0 OT
+
+    10:00 AM - 7:00 PM
+    = 9 hours elapsed
+    - 1 hour meal break
+    = 8 hours worked
+    = 0 OT
+
+    10:00 AM - 8:00 PM
+    = 10 hours elapsed
+    - 1 hour meal break
+    = 9 hours worked
+    = 1 OT
+    """
+
+    if time_in is None or time_out is None:
+        return 0.0
+
+    # Combine both times with the same date.
+    start = datetime.combine(date.today(), time_in)
+    end = datetime.combine(date.today(), time_out)
+
+    # Safety for overnight time records.
+    if end < start:
+        end += timedelta(days=1)
+
+    total_elapsed_hours = (
+        end - start
+    ).total_seconds() / 3600
+
+    # Deduct the unpaid meal break.
+    actual_work_hours = max(
+        total_elapsed_hours - MEAL_BREAK_HOURS,
+        0
+    )
+
+    # Only hours beyond 8 actual working hours are OT.
+    overtime_hours = max(
+        actual_work_hours - REGULAR_WORK_HOURS,
+        0
+    )
+
+    # Round to 2 decimal places.
+    return round(overtime_hours, 2)
 
 
 class AttendanceCreate(BaseModel):
@@ -299,6 +386,12 @@ def get_attendance(
         attendance = []
 
         for row in rows:
+
+            overtime_hours = calculate_overtime_hours(
+                row[5],
+                row[6]
+            )
+
             attendance.append({
                 "attendance_id": row[0],
                 "employee_id": row[1],
@@ -306,7 +399,8 @@ def get_attendance(
                 "date": row[4],
                 "time_in": row[5],
                 "time_out": row[6],
-                "status": row[7]
+                "status": row[7],
+                "overtime_hours": overtime_hours
             })
 
         return attendance
@@ -362,6 +456,11 @@ def get_attendance_record(
                 detail="Attendance record not found"
             )
 
+        overtime_hours = calculate_overtime_hours(
+            row[5],
+            row[6]
+        )
+
         return {
             "attendance_id": row[0],
             "employee_id": row[1],
@@ -369,7 +468,8 @@ def get_attendance_record(
             "date": row[4],
             "time_in": row[5],
             "time_out": row[6],
-            "status": row[7]
+            "status": row[7],
+            "overtime_hours": overtime_hours
         }
 
     except HTTPException:
@@ -544,7 +644,8 @@ def employee_time_in(request: TimeInRequest):
             "attendance_id": attendance_id,
             "date": today,
             "time_in": current_time,
-            "status": attendance_status
+            "status": attendance_status,
+            "overtime_hours": 0.0
         }
 
     except HTTPException:
@@ -626,6 +727,12 @@ def employee_time_out(attendance_id: int):
                 detail="You are on approved leave and cannot Time Out."
             )
 
+        # Calculate overtime using the newly recorded Time Out.
+        overtime_hours = calculate_overtime_hours(
+            record[3],
+            current_time
+        )
+
         # Update Time Out
         cur.execute("""
             UPDATE "Attendance"
@@ -641,7 +748,8 @@ def employee_time_out(attendance_id: int):
         return {
             "message": "Time Out recorded successfully",
             "attendance_id": attendance_id,
-            "time_out": current_time
+            "time_out": current_time,
+            "overtime_hours": overtime_hours
         }
 
     except HTTPException:
@@ -721,6 +829,12 @@ def create_attendance(
         else:
             attendance_status = attendance.status
 
+        # Calculate overtime.
+        overtime_hours = calculate_overtime_hours(
+            attendance.time_in,
+            attendance.time_out
+        )
+
         # Create attendance record
         cur.execute("""
             INSERT INTO "Attendance" (
@@ -747,7 +861,8 @@ def create_attendance(
         return {
             "message": "Attendance created successfully",
             "attendance_id": attendance_id,
-            "status": attendance_status
+            "status": attendance_status,
+            "overtime_hours": overtime_hours
         }
 
     except HTTPException:
@@ -846,6 +961,12 @@ def update_attendance(
         else:
             attendance_status = attendance.status
 
+        # Calculate overtime.
+        overtime_hours = calculate_overtime_hours(
+            attendance.time_in,
+            attendance.time_out
+        )
+
         # Update attendance
         cur.execute("""
             UPDATE "Attendance"
@@ -870,7 +991,8 @@ def update_attendance(
         return {
             "message": "Attendance updated successfully",
             "attendance_id": attendance_id,
-            "status": attendance_status
+            "status": attendance_status,
+            "overtime_hours": overtime_hours
         }
 
     except HTTPException:
