@@ -10,6 +10,7 @@ import {
   CalendarDays,
   Wallet,
   LogOut,
+  ArrowLeft,
 } from "lucide-react";
 import { logout, getUser } from "@/components/AuthGate";
 
@@ -23,6 +24,17 @@ const COLORS = {
   logo: "#c0d9d9",
 };
 
+// Department dashboard links
+// Add the Vercel URLs later.
+const DEPARTMENT_DASHBOARDS: Record<string, string | null> = {
+  HR: null,
+  Inventory: "https://computer-erp-inventory-frontend.vercel.app/",
+  Finance: null,
+  Management: null,
+  Procurement: null,
+  Production: null,
+};
+
 const NAV = [
   { label: "Dashboard", href: "/employee-dashboard", Icon: LayoutDashboard },
   { label: "My Attendance", href: "/employee-attendance", Icon: Clock3 },
@@ -34,7 +46,6 @@ type Props = {
   username?: string;
   userId?: string;
   role?: string;
-  // Kept so pages that still pass it don't break; logout always uses AuthGate
   onLogout?: () => void;
 };
 
@@ -50,12 +61,15 @@ export default function EmployeeSidebar({
   role = "Employee",
 }: Props) {
   const pathname = usePathname();
+
   const [hovered, setHovered] = useState<string | null>(null);
   const [hoverAccount, setHoverAccount] = useState(false);
+  const [hoverDashboard, setHoverDashboard] = useState(false);
   const [hoverLogout, setHoverLogout] = useState(false);
 
   const [displayUsername, setDisplayUsername] = useState(username);
   const [displayRole, setDisplayRole] = useState(role);
+  const [department, setDepartment] = useState<string | null>(null);
 
   // ==========================
   // SESSION INFO
@@ -65,8 +79,17 @@ export default function EmployeeSidebar({
     const user = getUser();
     if (!user) return;
 
-    if (user.username) setDisplayUsername(user.username);
-    if (user.role) setDisplayRole(user.role);
+    if (user.username) {
+      setDisplayUsername(user.username);
+    }
+
+    if (user.role) {
+      setDisplayRole(user.role);
+    }
+
+    if (user.department) {
+      setDepartment(user.department);
+    }
   }, []);
 
   // ==========================
@@ -110,6 +133,31 @@ export default function EmployeeSidebar({
 
     fetchEmployeeName();
   }, [userId]);
+
+  // ==========================
+  // BACK TO DEPARTMENT DASHBOARD
+  // ==========================
+
+  const handleBackToDashboard = () => {
+    if (!department) {
+      return;
+    }
+
+    const dashboardUrl = DEPARTMENT_DASHBOARDS[department];
+
+    if (!dashboardUrl) {
+      return;
+    }
+
+    window.location.href = dashboardUrl;
+  };
+
+  const hasDashboard =
+    !!department && !!DEPARTMENT_DASHBOARDS[department];
+
+  // ==========================
+  // LOGOUT
+  // ==========================
 
   const handleLogout = () => {
     logout();
@@ -266,8 +314,46 @@ export default function EmployeeSidebar({
         })}
       </nav>
 
-      {/* Push logout to bottom */}
+      {/* Push buttons to bottom */}
       <div style={{ flexGrow: 1 }} />
+
+      {/* Back to Department Dashboard */}
+      <button
+        type="button"
+        onClick={handleBackToDashboard}
+        disabled={!hasDashboard}
+        onMouseEnter={() => setHoverDashboard(true)}
+        onMouseLeave={() => setHoverDashboard(false)}
+        style={{
+          height: "3vw",
+          borderRadius: "1vw",
+          backgroundColor: COLORS.light,
+          border: "none",
+          color: "white",
+          display: "flex",
+          alignItems: "center",
+          gap: "1.2vw",
+          padding: "0 1.64vw",
+          fontSize: "0.75vw",
+          fontFamily: "inherit",
+          cursor: hasDashboard ? "pointer" : "default",
+          opacity: hasDashboard ? 1 : 0.6,
+          filter:
+            hoverDashboard && hasDashboard
+              ? "brightness(1.12)"
+              : "none",
+          transition: "filter 0.15s",
+        }}
+      >
+        <ArrowLeft
+          style={{
+            width: "1.5vw",
+            height: "1.5vw",
+          }}
+        />
+
+        Back to {department || "Department"}
+      </button>
 
       {/* Logout */}
       <button
@@ -276,6 +362,7 @@ export default function EmployeeSidebar({
         onMouseEnter={() => setHoverLogout(true)}
         onMouseLeave={() => setHoverLogout(false)}
         style={{
+          marginTop: "0.65vw",
           height: "3vw",
           borderRadius: "1vw",
           backgroundColor: COLORS.light,
