@@ -82,9 +82,6 @@ export default function Dashboard() {
   // PAYROLL SUMMARY
   // =========================
 
-  const [payrollSummaryMode, setPayrollSummaryMode] =
-    useState<"monthly" | "yearly">("monthly");
-
   const [showPayrollCalendar, setShowPayrollCalendar] =
     useState(false);
 
@@ -370,30 +367,16 @@ export default function Dashboard() {
                 const latestEndDate =
                   new Date(end);
 
-                // Default Monthly view to
-                // the whole month.
-                const monthStart =
-                  new Date(
-                    latestStartDate.getFullYear(),
-                    latestStartDate.getMonth(),
-                    1
-                  );
-
-                const monthEnd =
-                  new Date(
-                    latestStartDate.getFullYear(),
-                    latestStartDate.getMonth() + 1,
-                    0
-                  );
-
+                // Default to the actual
+                // latest payroll period.
                 const startDate =
                   formatDateForInput(
-                    monthStart
+                    latestStartDate
                   );
 
                 const endDate =
                   formatDateForInput(
-                    monthEnd
+                    latestEndDate
                   );
 
                 setPayrollStartDate(
@@ -421,10 +404,6 @@ export default function Dashboard() {
                     latestStartDate.getMonth() + 1
                   ).padStart(2, "0")}`
                 );
-
-                // Keep the variable referenced
-                // so TypeScript does not complain.
-                void latestEndDate;
               }
             }
           }
@@ -660,9 +639,14 @@ export default function Dashboard() {
     setShowPayrollCalendar(true);
   };
 
+  // =========================
+  // MANUAL DATE SELECTION
+  // =========================
+
   const handlePayrollDateClick = (
     date: string
   ) => {
+    // First click = start date
     if (!selectingEndDate) {
       setPayrollStartDate(date);
       setPayrollEndDate("");
@@ -670,70 +654,15 @@ export default function Dashboard() {
       return;
     }
 
+    // If the second date is earlier,
+    // make it the new start date.
     if (date < payrollStartDate) {
       setPayrollStartDate(date);
       setPayrollEndDate("");
       return;
     }
 
-    // =========================
-    // MONTHLY
-    // =========================
-
-    if (
-      payrollSummaryMode === "monthly"
-    ) {
-      const start =
-        new Date(
-          `${payrollStartDate}T00:00:00`
-        );
-
-      const selected =
-        new Date(
-          `${date}T00:00:00`
-        );
-
-      if (
-        start.getFullYear() !==
-          selected.getFullYear() ||
-        start.getMonth() !==
-          selected.getMonth()
-      ) {
-        alert(
-          "For Monthly view, please select dates within the same month."
-        );
-        return;
-      }
-    }
-
-    // =========================
-    // YEARLY
-    // =========================
-
-    if (
-      payrollSummaryMode === "yearly"
-    ) {
-      const start =
-        new Date(
-          `${payrollStartDate}T00:00:00`
-        );
-
-      const selected =
-        new Date(
-          `${date}T00:00:00`
-        );
-
-      if (
-        start.getFullYear() !==
-        selected.getFullYear()
-      ) {
-        alert(
-          "For Yearly view, please select dates within the same year."
-        );
-        return;
-      }
-    }
-
+    // Second click = end date
     setPayrollEndDate(date);
     setSelectingEndDate(false);
   };
@@ -759,135 +688,13 @@ export default function Dashboard() {
       return;
     }
 
-    const start =
-      new Date(
-        `${payrollStartDate}T00:00:00`
-      );
+    setAppliedPayrollStartDate(
+      payrollStartDate
+    );
 
-    const end =
-      new Date(
-        `${payrollEndDate}T00:00:00`
-      );
-
-    // =========================
-    // MONTHLY
-    // =========================
-
-    if (
-      payrollSummaryMode === "monthly"
-    ) {
-      if (
-        start.getFullYear() !==
-          end.getFullYear() ||
-        start.getMonth() !==
-          end.getMonth()
-      ) {
-        alert(
-          "Monthly payroll summary must use dates within the same month."
-        );
-        return;
-      }
-
-      // Automatically expand to the
-      // complete selected month.
-      const monthStart =
-        new Date(
-          start.getFullYear(),
-          start.getMonth(),
-          1
-        );
-
-      const monthEnd =
-        new Date(
-          start.getFullYear(),
-          start.getMonth() + 1,
-          0
-        );
-
-      const finalStart =
-        formatDateForInput(
-          monthStart
-        );
-
-      const finalEnd =
-        formatDateForInput(
-          monthEnd
-        );
-
-      setPayrollStartDate(
-        finalStart
-      );
-
-      setPayrollEndDate(
-        finalEnd
-      );
-
-      setAppliedPayrollStartDate(
-        finalStart
-      );
-
-      setAppliedPayrollEndDate(
-        finalEnd
-      );
-    }
-
-    // =========================
-    // YEARLY
-    // =========================
-
-    else {
-      if (
-        start.getFullYear() !==
-        end.getFullYear()
-      ) {
-        alert(
-          "Yearly payroll summary must use dates within the same year."
-        );
-        return;
-      }
-
-      // Automatically expand to the
-      // complete selected year.
-      const yearStart =
-        new Date(
-          start.getFullYear(),
-          0,
-          1
-        );
-
-      const yearEnd =
-        new Date(
-          start.getFullYear(),
-          11,
-          31
-        );
-
-      const finalStart =
-        formatDateForInput(
-          yearStart
-        );
-
-      const finalEnd =
-        formatDateForInput(
-          yearEnd
-        );
-
-      setPayrollStartDate(
-        finalStart
-      );
-
-      setPayrollEndDate(
-        finalEnd
-      );
-
-      setAppliedPayrollStartDate(
-        finalStart
-      );
-
-      setAppliedPayrollEndDate(
-        finalEnd
-      );
-    }
+    setAppliedPayrollEndDate(
+      payrollEndDate
+    );
 
     setShowPayrollCalendar(false);
     setSelectingEndDate(false);
@@ -933,32 +740,105 @@ export default function Dashboard() {
   };
 
   // =========================
-  // APPLY PAYROLL DATE RANGE
+  // PAYROLL PERIOD TYPE
   // =========================
 
-  const applyPayrollDateRange = () => {
+  const getPayrollPeriodType = (
+    startDate: string,
+    endDate: string
+  ) => {
     if (
-      !payrollStartDate ||
-      !payrollEndDate
+      !startDate ||
+      !endDate
     ) {
-      return;
+      return "Select a payroll period";
     }
 
+    const start =
+      new Date(
+        `${startDate}T00:00:00`
+      );
+
+    const end =
+      new Date(
+        `${endDate}T00:00:00`
+      );
+
+    const sameYear =
+      start.getFullYear() ===
+      end.getFullYear();
+
+    const sameMonth =
+      sameYear &&
+      start.getMonth() ===
+        end.getMonth();
+
+    const lastDayOfStartMonth =
+      new Date(
+        start.getFullYear(),
+        start.getMonth() + 1,
+        0
+      ).getDate();
+
+    // 1-15
     if (
-      payrollStartDate >
-      payrollEndDate
+      start.getDate() === 1 &&
+      end.getDate() === 15 &&
+      sameMonth
     ) {
-      return;
+      return "Semi-Monthly";
     }
 
-    setAppliedPayrollStartDate(
-      payrollStartDate
-    );
+    // 16-end of month
+    if (
+      start.getDate() === 16 &&
+      end.getDate() ===
+        lastDayOfStartMonth &&
+      sameMonth
+    ) {
+      return "Semi-Monthly";
+    }
 
-    setAppliedPayrollEndDate(
-      payrollEndDate
-    );
+    // Complete month
+    if (
+      start.getDate() === 1 &&
+      end.getDate() ===
+        lastDayOfStartMonth &&
+      sameMonth
+    ) {
+      return "Monthly";
+    }
+
+    // Complete year
+    if (
+      start.getMonth() === 0 &&
+      start.getDate() === 1 &&
+      end.getMonth() === 11 &&
+      end.getDate() === 31 &&
+      sameYear
+    ) {
+      return "Yearly";
+    }
+
+    return "Custom";
   };
+
+  // =========================
+  // PAYROLL SUMMARY LABEL
+  // =========================
+
+  const payrollSummaryLabel =
+    appliedPayrollStartDate &&
+    appliedPayrollEndDate
+      ? `${getPayrollPeriodType(
+          appliedPayrollStartDate,
+          appliedPayrollEndDate
+        )}: ${formatDateForDisplay(
+          appliedPayrollStartDate
+        )} - ${formatDateForDisplay(
+          appliedPayrollEndDate
+        )}`
+      : "Select a payroll period";
 
   // =========================
   // POSITION NAME
@@ -1193,25 +1073,6 @@ export default function Dashboard() {
         );
       })
       .slice(0, 4);
-
-  const payrollSummaryLabel =
-    appliedPayrollStartDate &&
-    appliedPayrollEndDate
-      ? payrollSummaryMode ===
-        "monthly"
-        ? `Payroll for ${new Date(
-            `${appliedPayrollStartDate}T00:00:00`
-          ).toLocaleDateString(
-            "en-US",
-            {
-              month: "long",
-              year: "numeric",
-            }
-          )}`
-        : `Payroll for ${new Date(
-            `${appliedPayrollStartDate}T00:00:00`
-          ).getFullYear()}`
-      : "Select a payroll period";
 
   // =========================
   // RECENT LEAVE REQUESTS
@@ -1563,168 +1424,31 @@ export default function Dashboard() {
                 </h2>
 
                 <p>
-                  Select monthly or yearly payroll
+                  Select a payroll date range
                 </p>
               </div>
 
               {/* =========================
-                  PAYROLL CONTROLS
+                  PAYROLL CALENDAR BUTTON
               ========================= */}
 
-              <div className="payroll-summary-controls">
-
-                <div className="payroll-mode-buttons">
-
-                  <button
-                    type="button"
-                    className={
-                      payrollSummaryMode ===
-                      "monthly"
-                        ? "payroll-mode-button active"
-                        : "payroll-mode-button"
-                    }
-                    onClick={() => {
-                      setPayrollSummaryMode(
-                        "monthly"
-                      );
-
-                      if (
-                        appliedPayrollStartDate
-                      ) {
-                        const date =
-                          new Date(
-                            `${appliedPayrollStartDate}T00:00:00`
-                          );
-
-                        const start =
-                          formatDateForInput(
-                            new Date(
-                              date.getFullYear(),
-                              date.getMonth(),
-                              1
-                            )
-                          );
-
-                        const end =
-                          formatDateForInput(
-                            new Date(
-                              date.getFullYear(),
-                              date.getMonth() + 1,
-                              0
-                            )
-                          );
-
-                        setPayrollStartDate(
-                          start
-                        );
-
-                        setPayrollEndDate(
-                          end
-                        );
-
-                        setAppliedPayrollStartDate(
-                          start
-                        );
-
-                        setAppliedPayrollEndDate(
-                          end
-                        );
-                      }
-                    }}
-                  >
-                    Monthly
-                  </button>
-
-                  <button
-                    type="button"
-                    className={
-                      payrollSummaryMode ===
-                      "yearly"
-                        ? "payroll-mode-button active"
-                        : "payroll-mode-button"
-                    }
-                    onClick={() => {
-                      setPayrollSummaryMode(
-                        "yearly"
-                      );
-
-                      if (
-                        appliedPayrollStartDate
-                      ) {
-                        const date =
-                          new Date(
-                            `${appliedPayrollStartDate}T00:00:00`
-                          );
-
-                        const start =
-                          formatDateForInput(
-                            new Date(
-                              date.getFullYear(),
-                              0,
-                              1
-                            )
-                          );
-
-                        const end =
-                          formatDateForInput(
-                            new Date(
-                              date.getFullYear(),
-                              11,
-                              31
-                            )
-                          );
-
-                        setPayrollStartDate(
-                          start
-                        );
-
-                        setPayrollEndDate(
-                          end
-                        );
-
-                        setAppliedPayrollStartDate(
-                          start
-                        );
-
-                        setAppliedPayrollEndDate(
-                          end
-                        );
-                      }
-                    }}
-                  >
-                    Yearly
-                  </button>
-
-                </div>
-
-                <button
-                  type="button"
-                  className="pay-period-display dashboard-pay-period-display"
-                  onClick={
-                    openPayrollCalendar
-                  }
-                >
-                  📅{" "}
-                  {payrollStartDate &&
-                  payrollEndDate
-                    ? payrollSummaryMode ===
-                      "monthly"
-                      ? new Date(
-                          `${payrollStartDate}T00:00:00`
-                        ).toLocaleDateString(
-                          "en-US",
-                          {
-                            month: "long",
-                            year: "numeric",
-                          }
-                        )
-                      : `${new Date(
-                          `${payrollStartDate}T00:00:00`
-                        ).getFullYear()}`
-                    : "Select period"}
-                </button>
-
-              </div>
+              <button
+                type="button"
+                className="pay-period-display dashboard-pay-period-display"
+                onClick={
+                  openPayrollCalendar
+                }
+              >
+                📅{" "}
+                {payrollStartDate &&
+                payrollEndDate
+                  ? `${formatDateForDisplay(
+                      payrollStartDate
+                    )} - ${formatDateForDisplay(
+                      payrollEndDate
+                    )}`
+                  : "Select period"}
+              </button>
 
             </div>
 
@@ -1765,10 +1489,10 @@ export default function Dashboard() {
                 <div className="calendar-selection-info">
 
                   <span>
-                    {payrollSummaryMode ===
-                    "monthly"
-                      ? "Monthly payroll"
-                      : "Yearly payroll"}
+                    {getPayrollPeriodType(
+                      payrollStartDate,
+                      payrollEndDate
+                    )}
                   </span>
 
                   <small>
@@ -1894,10 +1618,7 @@ export default function Dashboard() {
                 </div>
 
                 <div className="calendar-note">
-                  {payrollSummaryMode ===
-                  "monthly"
-                    ? "Select dates within one month. The summary will automatically cover the entire selected month."
-                    : "Select dates within one year. The summary will automatically cover the entire selected year."}
+                  Select a start date and end date. You can use the calendar for semi-monthly, monthly, yearly, or custom payroll periods.
                 </div>
 
               </div>
